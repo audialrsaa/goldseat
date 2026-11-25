@@ -7,7 +7,7 @@ import { LinearGradient } from "expo-linear-gradient";
 const COLORS = {
   primary: "#F191AC",
   primaryDark: "#C2607A",
-  textMuted: "#B0788A",
+  textMuted: "#8C8388", // Abu-abu netral
   white: "#FFFFFF",
 };
 
@@ -16,17 +16,17 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.primary,
+        tabBarActiveTintColor: COLORS.primary, // Tetap Pink saat aktif
         tabBarInactiveTintColor: COLORS.textMuted,
         tabBarStyle: {
-          backgroundColor: "#FFFFFF",
+          backgroundColor: COLORS.white, // Putih bersih
           borderTopWidth: 1,
-          borderTopColor: "rgba(90,46,59,0.06)",
+          borderTopColor: "#EFEAEB", // Garis abu-abu tipis
           height: Platform.OS === "ios" ? 88 : 68,
           paddingBottom: Platform.OS === "ios" ? 28 : 10,
           paddingTop: 8,
           position: "relative",
-          overflow: "visible", // Biar tombol melayang gak terpotong
+          overflow: "visible",
         },
         tabBarLabelStyle: {
           fontSize: 10,
@@ -40,30 +40,20 @@ export default function TabsLayout() {
         options={{
           title: "Home",
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons
-              name={focused ? "home" : "home-outline"}
-              size={size}
-              color={color}
-            />
+            <Ionicons name={focused ? "home" : "home-outline"} size={size} color={color} />
           ),
         }}
       />
-
       <Tabs.Screen
         name="my-tickets"
         options={{
           title: "My Tickets",
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons
-              name={focused ? "ticket" : "ticket-outline"}
-              size={size}
-              color={color}
-            />
+            <Ionicons name={focused ? "ticket" : "ticket-outline"} size={size} color={color} />
           ),
         }}
       />
-
-      {/* FLOATING EXPLORE TAB */}
+      {/* FLOATING EXPLORE TAB (TETAP PINK GRADIENT) */}
       <Tabs.Screen
         name="explore"
         options={{
@@ -82,36 +72,24 @@ export default function TabsLayout() {
           ),
         }}
       />
-
       <Tabs.Screen
         name="notification"
         options={{
           title: "Notification",
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons
-              name={focused ? "notifications" : "notifications-outline"}
-              size={size}
-              color={color}
-            />
+            <Ionicons name={focused ? "notifications" : "notifications-outline"} size={size} color={color} />
           ),
         }}
       />
-
       <Tabs.Screen
         name="profile"
         options={{
           title: "Profile",
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons
-              name={focused ? "person" : "person-outline"}
-              size={size}
-              color={color}
-            />
+            <Ionicons name={focused ? "person" : "person-outline"} size={size} color={color} />
           ),
         }}
       />
-
-      {/* SUB PAGES (HIDDEN FROM TAB BAR) */}
       <Tabs.Screen name="profile/edit" options={{ href: null }} />
       <Tabs.Screen name="profile/help" options={{ href: null }} />
       <Tabs.Screen name="profile/payment" options={{ href: null }} />

@@ -12,15 +12,15 @@ const COLORS = {
   primary: "#F191AC",
   primaryLight: "#F4BBC9",
   primaryDark: "#C2607A",
-  bg: "#F7EEED",
+  bg: "#F8F9FA",           // 👈 dari "#F7EEED"
   cardBg: "#FFFFFF",
-  inputBg: "#FAE6E7",
-  textMain: "#5A2E3B",
-  textMuted: "#B0788A",
-  textLight: "#C4AAB3",
+  inputBg: "#F3F4F6",      // 👈 dari "#FAE6E7"
+  textMain: "#1F1A1C",     // 👈 dari "#5A2E3B"
+  textMuted: "#8C8388",    // 👈 dari "#B0788A"
+  textLight: "#A1A1AA",    // 👈 dari "#C4AAB3"
   white: "#FFFFFF",
-  border: "rgba(90,46,59,0.06)",
-  shadow: "rgba(90,46,59,0.08)",
+  border: "#EFEAEB",       // 👈 dari "rgba(90,46,59,0.06)"
+  shadow: "rgba(0,0,0,0.05)", // 👈 dari "rgba(90,46,59,0.08)"
 };
 
 function AnimatedPressable({ children, style, onPress }: any) {

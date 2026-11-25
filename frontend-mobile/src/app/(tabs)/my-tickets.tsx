@@ -1,8 +1,6 @@
 // src/app/(tabs)/my-tickets.tsx
 import { useState, useRef, useEffect } from "react";
-import {
-  View, Text, ScrollView, TouchableOpacity, StyleSheet, Pressable, Animated, ActivityIndicator,
-} from "react-native";
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, Pressable, Animated, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -12,15 +10,15 @@ const COLORS = {
   primary: "#F191AC",
   primaryLight: "#F4BBC9",
   primaryDark: "#C2607A",
-  bg: "#F7EEED",
+  bg: "#F8F9FA", // 👈 BACKGROUND PUTIH KEABU-ABUAN
   cardBg: "#FFFFFF",
-  inputBg: "#FAE6E7",
-  textMain: "#5A2E3B",
-  textMuted: "#B0788A",
-  textLight: "#C4AAB3",
+  inputBg: "#FFF0F3", // Aksen pink pudar
+  textMain: "#1F1A1C",
+  textMuted: "#8C8388",
+  textLight: "#A1A1AA",
   white: "#FFFFFF",
-  shadow: "rgba(90,46,59,0.08)",
-  border: "rgba(90,46,59,0.06)",
+  shadow: "rgba(0,0,0,0.05)",
+  border: "#EFEAEB",
   success: "#2E7D32",
   successBg: "#E8F5E9",
 };
@@ -28,11 +26,7 @@ const COLORS = {
 function AnimatedPressable({ children, style, onPress }: any) {
   const scale = useRef(new Animated.Value(1)).current;
   return (
-    <Pressable
-      onPress={onPress}
-      onPressIn={() => Animated.spring(scale, { toValue: 0.97, useNativeDriver: true, speed: 50, bounciness: 6 }).start()}
-      onPressOut={() => Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 8 }).start()}
-    >
+    <Pressable onPress={onPress} onPressIn={() => Animated.spring(scale, { toValue: 0.97, useNativeDriver: true, speed: 50, bounciness: 6 }).start()} onPressOut={() => Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 8 }).start()}>
       <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
     </Pressable>
   );
@@ -41,12 +35,9 @@ function AnimatedPressable({ children, style, onPress }: any) {
 export default function MyTicketsScreen() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("upcoming");
-  
-  // STATE UNTUK DATA TIKET DARI API
   const [tickets, setTickets] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // AMBIL DATA DARI API
   useEffect(() => {
     const loadTickets = async () => {
       setIsLoading(true);
@@ -66,23 +57,11 @@ export default function MyTicketsScreen() {
       </View>
       <Text style={styles.emptyTitle}>No {activeTab} tickets</Text>
       <Text style={styles.emptySubtitle}>
-        {activeTab === "upcoming"
-          ? "You don't have any upcoming events yet. Let's find one!"
-          : activeTab === "active"
-          ? "No active tickets right now."
-          : "You haven't used any tickets yet."}
+        {activeTab === "upcoming" ? "You don't have any upcoming events yet. Let's find one!" : activeTab === "active" ? "No active tickets right now." : "You haven't used any tickets yet."}
       </Text>
       {activeTab === "upcoming" && (
-        <TouchableOpacity
-          style={styles.exploreBtn}
-          onPress={() => router.push("/(tabs)/index" as Href)}
-        >
-          <LinearGradient
-            colors={[COLORS.primary, COLORS.primaryDark]}
-            style={styles.exploreGradient}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
+        <TouchableOpacity style={styles.exploreBtn} onPress={() => router.push("/(tabs)/index" as Href)}>
+          <LinearGradient colors={[COLORS.primary, COLORS.primaryDark]} style={styles.exploreGradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
             <Text style={styles.exploreText}>Explore Events</Text>
           </LinearGradient>
         </TouchableOpacity>
@@ -92,23 +71,14 @@ export default function MyTicketsScreen() {
 
   return (
     <View style={styles.screen}>
-      {/* Header */}
       <View style={styles.header}>
         <Text style={styles.headerTitle}>My Tickets</Text>
       </View>
 
-      {/* Tabs */}
       <View style={styles.tabContainer}>
         {["upcoming", "active", "used"].map((tab) => (
-          <TouchableOpacity
-            key={tab}
-            style={[styles.tab, activeTab === tab && styles.tabActive]}
-            onPress={() => setActiveTab(tab)}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.tabText, activeTab === tab && styles.tabTextActive]}>
-              {tab.charAt(0).toUpperCase() + tab.slice(1)}
-            </Text>
+          <TouchableOpacity key={tab} style={[styles.tab, activeTab === tab && styles.tabActive]} onPress={() => setActiveTab(tab)} activeOpacity={0.8}>
+            <Text style={[styles.tabText, activeTab === tab && styles.tabTextActive]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -119,25 +89,12 @@ export default function MyTicketsScreen() {
           <Text style={{ marginTop: 12, color: COLORS.textMuted }}>Memuat tiket...</Text>
         </View>
       ) : (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.scrollContent, filteredTickets.length === 0 && { flex: 1 }]}
-        >
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.scrollContent, filteredTickets.length === 0 && { flex: 1 }]}>
           {filteredTickets.length === 0 ? (
             renderEmptyState()
           ) : (
             filteredTickets.map((ticket) => (
-              <AnimatedPressable
-                key={ticket.id}
-                style={styles.ticketCard}
-                onPress={() =>
-                  router.push({
-                    pathname: "/ticket-detail/[id]",
-                    params: { id: ticket.id },
-                  } as Href)
-                }
-              >
-                {/* Bagian Atas Tiket */}
+              <AnimatedPressable key={ticket.id} style={styles.ticketCard} onPress={() => router.push({ pathname: "/ticket-detail/[id]", params: { id: ticket.id } } as Href)}>
                 <View style={styles.ticketTop}>
                   <View style={styles.ticketHeaderRow}>
                     <View style={styles.badgeWrap}>
@@ -163,14 +120,12 @@ export default function MyTicketsScreen() {
                   </View>
                 </View>
 
-                {/* Garis Putus-putus */}
                 <View style={styles.dashedLineWrap}>
                   <View style={styles.notchLeft} />
                   <View style={styles.dashedLine} />
                   <View style={styles.notchRight} />
                 </View>
 
-                {/* Bagian Bawah Tiket */}
                 <View style={styles.ticketBottom}>
                   <View>
                     <Text style={styles.seatLabel}>SEAT / SECTION</Text>
@@ -193,17 +148,16 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: COLORS.bg },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, backgroundColor: COLORS.bg },
   headerTitle: { fontSize: 24, fontWeight: "700", color: COLORS.textMain, letterSpacing: -0.5 },
-  iconButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.white, alignItems: "center", justifyContent: "center", shadowColor: COLORS.shadow, shadowOpacity: 0.1, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   tabContainer: { flexDirection: "row", paddingHorizontal: 20, marginBottom: 16, gap: 8 },
   tab: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border },
-  tabActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  tabActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary }, // Tab Aktif Pink
   tabText: { fontSize: 13, fontWeight: "600", color: COLORS.textMuted },
   tabTextActive: { color: COLORS.white },
   scrollContent: { paddingHorizontal: 16, paddingBottom: 20 },
-  ticketCard: { backgroundColor: COLORS.white, borderRadius: 16, marginBottom: 16, shadowColor: COLORS.shadow, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3, overflow: "hidden" },
+  ticketCard: { backgroundColor: COLORS.cardBg, borderRadius: 16, marginBottom: 16, borderWidth: 1, borderColor: COLORS.border, shadowColor: COLORS.shadow, shadowOpacity: 1, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3, overflow: "hidden" },
   ticketTop: { padding: 16 },
   ticketHeaderRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
-  badgeWrap: { backgroundColor: COLORS.inputBg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
+  badgeWrap: { backgroundColor: COLORS.inputBg, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 }, // Badge Tipe Pink Pudar
   ticketType: { fontSize: 10, fontWeight: "700", color: COLORS.primaryDark, textTransform: "uppercase", letterSpacing: 0.5 },
   statusBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: COLORS.border },
   statusActive: { backgroundColor: COLORS.successBg },
@@ -221,12 +175,12 @@ const styles = StyleSheet.create({
   ticketBottom: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 16, paddingTop: 10 },
   seatLabel: { fontSize: 10, fontWeight: "600", color: COLORS.textMuted, marginBottom: 2, textTransform: "uppercase" },
   seatText: { fontSize: 14, fontWeight: "700", color: COLORS.textMain },
-  qrPlaceholder: { width: 50, height: 50, borderRadius: 8, backgroundColor: COLORS.inputBg, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: COLORS.border },
+  qrPlaceholder: { width: 50, height: 50, borderRadius: 8, backgroundColor: COLORS.inputBg, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: COLORS.border }, // QR placeholder pink pudar
   emptyContainer: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 60 },
-  emptyIconWrap: { width: 80, height: 80, borderRadius: 40, backgroundColor: COLORS.white, alignItems: "center", justifyContent: "center", marginBottom: 16, shadowColor: COLORS.shadow, shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  emptyIconWrap: { width: 80, height: 80, borderRadius: 40, backgroundColor: COLORS.white, alignItems: "center", justifyContent: "center", marginBottom: 16, borderWidth: 1, borderColor: COLORS.border, shadowColor: COLORS.shadow, shadowOpacity: 1, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
   emptyTitle: { fontSize: 18, fontWeight: "700", color: COLORS.textMain, marginBottom: 8, textTransform: "capitalize" },
   emptySubtitle: { fontSize: 13, color: COLORS.textMuted, textAlign: "center", paddingHorizontal: 40, lineHeight: 20, marginBottom: 20 },
   exploreBtn: { borderRadius: 20, overflow: "hidden", shadowColor: COLORS.primaryDark, shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
-  exploreGradient: { paddingHorizontal: 24, paddingVertical: 12 },
+  exploreGradient: { paddingHorizontal: 24, paddingVertical: 12 }, // Tombol explore pink gradient
   exploreText: { color: COLORS.white, fontSize: 14, fontWeight: "700" },
 });

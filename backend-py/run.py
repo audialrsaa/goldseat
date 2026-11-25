@@ -1,4 +1,3 @@
-
 from flask import Flask
 from flask_migrate import Migrate
 from flask_cors import CORS
@@ -27,6 +26,7 @@ from app.routes.dashboard import dashboard_bp
 from app.routes.user import user_bp
 from app.routes.event_category import event_category_bp
 from app.routes.banner import banner_bp
+from app.routes.profile import profile_bp  # 👈 IMPORT PROFILE DI SINI
 
 
 # =========================================================
@@ -51,9 +51,11 @@ CORS(
     resources={
         r"/api/*": {
             "origins": [
-                "http://localhost:3000",
-                "http://127.0.0.1:3000",
-            ],
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:8081",
+            "http://127.0.0.1:8081",
+        ],
             "allow_headers": [
                 "Content-Type",
                 "Authorization",
@@ -127,6 +129,7 @@ app.register_blueprint(
     banner_bp,
     url_prefix="/api/admin/banners",
 )
+app.register_blueprint(profile_bp, url_prefix="/api/profile")  # 👈 DAFTARKAN DI SINI
 
 
 # =========================================================

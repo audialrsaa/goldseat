@@ -24,14 +24,14 @@ const COLORS = {
   primary: "#F191AC",
   primaryLight: "#F8CBD7",
   primaryDark: "#C2607A",
-  bg: "#F9F3F3",
+  bg: "#F8F9FA", 
   cardBg: "#FFFFFF",
-  inputBg: "#FAF0F2",
-  textMain: "#4A232E",
-  textMuted: "#8C5866",
-  textLight: "#B38B95",
+  inputBg: "#F3F4F6", 
+  textMain: "#1F1A1C", 
+  textMuted: "#8C8388", 
+  textLight: "#A1A1AA", 
   white: "#FFFFFF",
-  border: "rgba(194, 96, 122, 0.12)",
+  border: "#EFEAEB", 
 };
 
 export default function ExploreScreen() {

@@ -1,5 +1,5 @@
 // src/app/(tabs)/profile.tsx
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -11,13 +11,15 @@ import {
   Modal,
   Pressable,
   Animated,
+  ActivityIndicator,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter, type Href } from "expo-router";
-import { LinearGradient } from "expo-linear-gradient";
+import { useRouter, useFocusEffect, type Href } from "expo-router";
 import type { ComponentProps } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import AsyncStorage from "@react-native-async-storage/async-storage"; // <-- TAMBAHAN
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { fetchMyProfile } from "../../lib/userService";
+import { fetchMyTickets } from "../../lib/ticketService";
 
 type IoniconName = ComponentProps<typeof Ionicons>["name"];
 
@@ -25,39 +27,24 @@ const COLORS = {
   primary: "#F191AC",
   primaryLight: "#F8CBD7",
   primaryDark: "#C2607A",
-  bg: "#F9F3F3",
+  bg: "#F8F9FA",
   cardBg: "#FFFFFF",
-  iconBg: "#FAF0F2",
-  inputBg: "#FAE6E7",
-  textMain: "#4A232E",
-  textMuted: "#8C5866",
-  textLight: "#B38B95",
+  iconBg: "#FFF0F3",
+  inputBg: "#FFF0F3",
+  textMain: "#1F1A1C",
+  textMuted: "#8C8388",
+  textLight: "#A1A1AA",
   white: "#FFFFFF",
-  border: "rgba(194, 96, 122, 0.12)",
+  border: "#EFEAEB",
   danger: "#E74C3C",
   dangerBg: "#FDF2F2",
-  gold: "#E8964B",
-  overlay: "rgba(74, 35, 46, 0.4)",
+  overlay: "rgba(0,0,0,0.5)",
 };
-
-// Sistem Tier disederhanakan (VIP dihapus)
-function getMembershipTier(totalPurchasedTickets: number) {
-  if (totalPurchasedTickets >= 5) return { name: "Gold Member", level: 2 };
-  if (totalPurchasedTickets >= 1) return { name: "Silver Member", level: 1 };
-  return { name: "New Member", level: 0 };
-}
-
-const TIER_BENEFITS = [
-  { level: 0, name: "New Member", req: "0 Tickets", perk: "Basic access to standard events." },
-  { level: 1, name: "Silver Member", req: "1-4 Tickets", perk: "Standard Presale Access & Member Badge." },
-  { level: 2, name: "Gold Member", req: "5+ Tickets", perk: "Early Presale Access + 5% Cashback Points." },
-];
 
 interface MenuItem {
   id: string;
   icon: IoniconName;
   title: string;
-  subtitle?: string;
   route: string;
 }
 
@@ -68,33 +55,29 @@ interface MenuSection {
 
 const MENU_SECTIONS: MenuSection[] = [
   {
-    sectionTitle: "ACCOUNT SETTINGS",
+    sectionTitle: "ACCOUNT",
     items: [
       { id: "personal_info", icon: "person-outline", title: "Personal Information", route: "/profile/edit" },
       { id: "my_tickets", icon: "ticket-outline", title: "My Tickets", route: "/(tabs)/my-tickets" },
-      { id: "payment_methods", icon: "card-outline", title: "Payment Methods", route: "/profile/payment" },
       { id: "change_password", icon: "lock-closed-outline", title: "Change Password", route: "/profile/change-password" },
     ],
   },
   {
-    sectionTitle: "PREFERENCES & SECURITY",
+    sectionTitle: "APP",
     items: [
       { id: "notifications", icon: "notifications-outline", title: "Notifications", route: "/(tabs)/notification" },
-      { id: "privacy", icon: "shield-checkmark-outline", title: "Privacy & Security", route: "/profile/privacy" },
-      { id: "language", icon: "language-outline", title: "Language", subtitle: "English (US)", route: "/profile/language" },
-      { id: "theme", icon: "color-palette-outline", title: "Theme", subtitle: "Light Mode", route: "/profile/theme" },
-    ],
-  },
-  {
-    sectionTitle: "APP & SUPPORT",
-    items: [
       { id: "help", icon: "help-circle-outline", title: "Help & Support", route: "/profile/help" },
-      { id: "about", icon: "information-circle-outline", title: "About SMEncore", route: "/profile/about" },
+      { id: "about", icon: "information-circle-outline", title: "About", route: "/profile/about" },
     ],
   },
 ];
 
-// Animasi Pressable
+type ProfileView = {
+  name: string;
+  email: string;
+  avatarUrl: string | null;
+};
+
 function AnimatedPressable({ children, style, onPress }: any) {
   const scale = useRef(new Animated.Value(1)).current;
   return (
@@ -111,45 +94,65 @@ function AnimatedPressable({ children, style, onPress }: any) {
 export default function ProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  
-  // STATE UNTUK DATA USER DARI DATABASE
-  const [profile, setProfile] = useState({
-    name: "Loading...",
-    email: "Loading...",
-    avatarUrl: "https://i.pravatar.cc/150?img=1", // Default avatar
-  });
 
-  const [showTierModal, setShowTierModal] = useState(false);
+  const [profile, setProfile] = useState<ProfileView | null>(null);
+  const [stats, setStats] = useState<{ total: number; upcoming: number } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
-  // NGAMBIL DATA USER DARI ASYNCSTORAGE PAS HALAMAN DIBUKA
-  useEffect(() => {
-    const loadUserData = async () => {
-      try {
-        const userDataStr = await AsyncStorage.getItem("user_data");
-        if (userDataStr) {
-          const userData = JSON.parse(userDataStr);
+  // Fetch ulang setiap halaman ini kembali fokus (atau saat tombol "Coba lagi" ditekan)
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+
+      const loadData = async () => {
+        setLoading(true);
+
+        const [remote, tickets] = await Promise.all([fetchMyProfile(), fetchMyTickets()]);
+        if (!active) return;
+
+        setStats({
+          total: tickets.length,
+          upcoming: tickets.filter((t: any) => t.status === "upcoming").length,
+        });
+
+        if (remote) {
           setProfile({
-            name: userData.full_name || "User",
-            email: userData.email || "No Email",
-            avatarUrl: userData.photo || "https://i.pravatar.cc/150?img=1", // Kalau ada foto profil dari backend, pakai. Kalau nggak, pakai default.
+            name: remote.full_name || "",
+            email: remote.email || "",
+            avatarUrl: remote.photo || null,
           });
+          setLoading(false);
+          return;
         }
-      } catch (error) {
-        console.error("Gagal ambil data user:", error);
-      }
-    };
-    loadUserData();
-  }, []);
 
-  const ticketStats = {
-    confirmed: 6, // Nanti ini bisa diganti dengan data API tiket
-    upcoming: 2,
-  };
+        // Fallback ke cache lokal kalau server tidak bisa dijangkau
+        try {
+          const userDataStr = await AsyncStorage.getItem("user_data");
+          if (userDataStr && active) {
+            const userData = JSON.parse(userDataStr);
+            setProfile({
+              name: userData.full_name || "",
+              email: userData.email || "",
+              avatarUrl: userData.photo || null,
+            });
+          }
+        } catch (error) {
+          console.error("Gagal ambil data user:", error);
+        }
 
-  const currentTierInfo = getMembershipTier(ticketStats.confirmed);
+        if (active) setLoading(false);
+      };
 
-  // FUNGSI LOGOUT (HAPUS TOKEN & LEMPAR KE LOGIN)
+      loadData();
+
+      return () => {
+        active = false;
+      };
+    }, [reloadKey])
+  );
+
   const handleLogout = async () => {
     try {
       await AsyncStorage.removeItem("access_token");
@@ -161,6 +164,52 @@ export default function ProfileScreen() {
     }
   };
 
+  const renderHeader = () => {
+    if (!profile) {
+      if (loading) {
+        return (
+          <View style={styles.headerProfile}>
+            <ActivityIndicator size="large" color={COLORS.primary} />
+          </View>
+        );
+      }
+      return (
+        <View style={styles.headerProfile}>
+          <Ionicons name="cloud-offline-outline" size={36} color={COLORS.textLight} />
+          <Text style={styles.errorTitle}>Gagal memuat profile</Text>
+          <Text style={styles.errorSub}>Cek koneksi atau login ulang.</Text>
+          <TouchableOpacity style={styles.retryBtn} onPress={() => setReloadKey((k) => k + 1)}>
+            <Text style={styles.retryText}>Coba lagi</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.headerProfile}>
+        <View style={styles.avatarContainer}>
+          {profile.avatarUrl ? (
+            <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, styles.avatarPlaceholder]}>
+              <Ionicons name="person" size={40} color={COLORS.primaryLight} />
+            </View>
+          )}
+          <TouchableOpacity
+            style={styles.cameraBtn}
+            activeOpacity={0.85}
+            onPress={() => router.push("/profile/edit" as Href)}
+          >
+            <Ionicons name="camera" size={14} color={COLORS.white} />
+          </TouchableOpacity>
+        </View>
+
+        <Text style={styles.userName}>{profile.name}</Text>
+        <Text style={styles.userEmail}>{profile.email}</Text>
+      </View>
+    );
+  };
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -170,34 +219,9 @@ export default function ProfileScreen() {
           paddingBottom: 40,
         }}
       >
-        {/* Header Profile Section */}
-        <View style={styles.headerProfile}>
-          <View style={styles.avatarContainer}>
-            <Image source={{ uri: profile.avatarUrl }} style={styles.avatar} />
-            <TouchableOpacity
-              style={styles.cameraBtn}
-              activeOpacity={0.85}
-              onPress={() => router.push("/profile/edit" as Href)}
-            >
-              <Ionicons name="camera" size={14} color={COLORS.white} />
-            </TouchableOpacity>
-          </View>
+        {renderHeader()}
 
-          <Text style={styles.userName}>{profile.name}</Text>
-          <Text style={styles.userEmail}>{profile.email}</Text>
-
-          {/* Tier Badge */}
-          <AnimatedPressable
-            style={styles.tierBadgeContainer}
-            onPress={() => setShowTierModal(true)}
-          >
-            <Ionicons name="sparkles" size={14} color={COLORS.gold} />
-            <Text style={styles.userTier}>{currentTierInfo.name}</Text>
-            <Ionicons name="chevron-forward" size={12} color={COLORS.primaryDark} />
-          </AnimatedPressable>
-        </View>
-
-        {/* Ticket Stats Card */}
+        {/* Ticket Stats */}
         <View style={styles.statsCardContainer}>
           <AnimatedPressable
             style={styles.statsCard}
@@ -205,24 +229,21 @@ export default function ProfileScreen() {
           >
             <View style={styles.statsCol}>
               <Text style={styles.statsLabel}>TOTAL TICKETS</Text>
-              <Text style={styles.statsValue}>{ticketStats.confirmed}</Text>
+              <Text style={styles.statsValue}>{stats ? stats.total : "-"}</Text>
             </View>
-
             <View style={styles.statsDivider} />
-
             <View style={styles.statsCol}>
               <Text style={styles.statsLabel}>UPCOMING</Text>
-              <Text style={styles.statsValue}>{ticketStats.upcoming}</Text>
+              <Text style={styles.statsValue}>{stats ? stats.upcoming : "-"}</Text>
             </View>
           </AnimatedPressable>
         </View>
 
         {/* Menu Sections */}
         <View style={styles.menuSectionContainer}>
-          {MENU_SECTIONS.map((section, sIdx) => (
-            <View key={sIdx} style={styles.sectionBlock}>
+          {MENU_SECTIONS.map((section) => (
+            <View key={section.sectionTitle} style={styles.sectionBlock}>
               <Text style={styles.sectionHeaderTitle}>{section.sectionTitle}</Text>
-              
               <View style={styles.cardGroup}>
                 {section.items.map((item, iIdx) => (
                   <TouchableOpacity
@@ -238,12 +259,7 @@ export default function ProfileScreen() {
                       <View style={styles.iconBox}>
                         <Ionicons name={item.icon} size={18} color={COLORS.primaryDark} />
                       </View>
-                      <View>
-                        <Text style={styles.menuTitle}>{item.title}</Text>
-                        {!!item.subtitle && (
-                          <Text style={styles.menuSubtitle}>{item.subtitle}</Text>
-                        )}
-                      </View>
+                      <Text style={styles.menuTitle}>{item.title}</Text>
                     </View>
                     <Ionicons name="chevron-forward" size={18} color={COLORS.textLight} />
                   </TouchableOpacity>
@@ -253,70 +269,14 @@ export default function ProfileScreen() {
           ))}
 
           {/* Logout Button */}
-          <AnimatedPressable 
-            style={styles.logoutBtn} 
-            onPress={() => setShowLogoutModal(true)}
-          >
+          <AnimatedPressable style={styles.logoutBtn} onPress={() => setShowLogoutModal(true)}>
             <Ionicons name="log-out-outline" size={18} color={COLORS.danger} />
             <Text style={styles.logoutText}>Logout Account</Text>
           </AnimatedPressable>
         </View>
       </ScrollView>
 
-      {/* MODAL TIER MEMBERSHIP */}
-      <Modal visible={showTierModal} transparent animationType="slide" onRequestClose={() => setShowTierModal(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setShowTierModal(false)}>
-          <Pressable style={styles.sheetContainer} onPress={(e) => e.stopPropagation()}>
-            <View style={styles.sheetHandle} />
-
-            <View style={styles.tierModalHeader}>
-              <LinearGradient
-                colors={[COLORS.primary, COLORS.primaryDark]}
-                style={styles.tierIconBadge}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-              >
-                <Ionicons name="ribbon" size={28} color={COLORS.white} />
-              </LinearGradient>
-              <Text style={styles.modalTitle}>{currentTierInfo.name}</Text>
-              <Text style={styles.modalSubTitle}>
-                Total Purchased: <Text style={styles.boldText}>{ticketStats.confirmed} Tickets</Text>
-              </Text>
-            </View>
-
-            <Text style={styles.sheetSectionTitle}>MEMBERSHIP TIERS</Text>
-            <View style={styles.tierListContainer}>
-              {TIER_BENEFITS.map((item) => {
-                const isCurrent = currentTierInfo.level === item.level;
-                return (
-                  <View key={item.level} style={[styles.tierItemCard, isCurrent && styles.tierItemActive]}>
-                    <View style={styles.tierItemHeader}>
-                      <Text style={[styles.tierItemTitle, isCurrent && styles.tierItemTitleActive]}>
-                        {item.name}
-                      </Text>
-                      <Text style={styles.tierReqBadge}>{item.req}</Text>
-                    </View>
-                    <Text style={styles.tierPerkText}>{item.perk}</Text>
-                  </View>
-                );
-              })}
-            </View>
-
-            <TouchableOpacity style={styles.closeSheetBtn} activeOpacity={0.85} onPress={() => setShowTierModal(false)}>
-              <LinearGradient
-                colors={[COLORS.primaryLight, COLORS.primary, COLORS.primaryDark]}
-                style={styles.closeBtnGradient}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-              >
-                <Text style={styles.closeBtnText}>Got it!</Text>
-              </LinearGradient>
-            </TouchableOpacity>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      {/* MODAL KONFIRMASI LOGOUT */}
+      {/* MODAL LOGOUT */}
       <Modal visible={showLogoutModal} transparent animationType="fade" onRequestClose={() => setShowLogoutModal(false)}>
         <Pressable style={styles.modalOverlayCenter} onPress={() => setShowLogoutModal(false)}>
           <Pressable style={styles.alertBox} onPress={(e) => e.stopPropagation()}>
@@ -328,14 +288,14 @@ export default function ProfileScreen() {
               Are you sure you want to log out? You will need to enter your password again.
             </Text>
             <View style={styles.alertButtonRow}>
-              <TouchableOpacity 
-                style={[styles.alertBtn, styles.alertBtnCancel]} 
+              <TouchableOpacity
+                style={[styles.alertBtn, styles.alertBtnCancel]}
                 onPress={() => setShowLogoutModal(false)}
               >
                 <Text style={styles.alertBtnTextCancel}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity 
-                style={[styles.alertBtn, styles.alertBtnConfirm]} 
+              <TouchableOpacity
+                style={[styles.alertBtn, styles.alertBtnConfirm]}
                 onPress={handleLogout}
               >
                 <Text style={styles.alertBtnTextConfirm}>Yes, Logout</Text>
@@ -350,14 +310,17 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
-  headerProfile: { alignItems: "center", paddingHorizontal: 20, marginBottom: 24 },
+  headerProfile: { alignItems: "center", paddingHorizontal: 20, marginBottom: 24, minHeight: 140, justifyContent: "center" },
   avatarContainer: { position: "relative", marginBottom: 12 },
   avatar: { width: 92, height: 92, borderRadius: 46, borderWidth: 3, borderColor: COLORS.primaryLight },
+  avatarPlaceholder: { backgroundColor: COLORS.inputBg, alignItems: "center", justifyContent: "center" },
   cameraBtn: { position: "absolute", bottom: 2, right: 2, backgroundColor: COLORS.primaryDark, width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: COLORS.white },
   userName: { fontSize: 22, fontWeight: "800", color: COLORS.textMain, marginBottom: 2 },
-  userEmail: { fontSize: 13, color: COLORS.textMuted, marginBottom: 10 },
-  tierBadgeContainer: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: COLORS.inputBg, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: COLORS.primaryLight },
-  userTier: { fontSize: 12, fontWeight: "800", color: COLORS.primaryDark },
+  userEmail: { fontSize: 13, color: COLORS.textMuted },
+  errorTitle: { marginTop: 10, fontSize: 16, fontWeight: "700", color: COLORS.textMain },
+  errorSub: { marginTop: 4, fontSize: 13, color: COLORS.textMuted },
+  retryBtn: { marginTop: 14, backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 12 },
+  retryText: { color: COLORS.white, fontWeight: "700", fontSize: 13 },
   statsCardContainer: { paddingHorizontal: 20, marginBottom: 28 },
   statsCard: { backgroundColor: COLORS.cardBg, borderRadius: 24, paddingHorizontal: 20, paddingVertical: 18, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: COLORS.border, elevation: 2, shadowColor: COLORS.textMain, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.04, shadowRadius: 10 },
   statsCol: { flex: 1, alignItems: "center" },
@@ -372,29 +335,8 @@ const styles = StyleSheet.create({
   menuLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
   iconBox: { width: 36, height: 36, borderRadius: 12, backgroundColor: COLORS.iconBg, alignItems: "center", justifyContent: "center" },
   menuTitle: { fontSize: 14, fontWeight: "700", color: COLORS.textMain },
-  menuSubtitle: { fontSize: 11, color: COLORS.textMuted, marginTop: 2, fontWeight: "500" },
   logoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: COLORS.dangerBg, paddingVertical: 15, borderRadius: 18, borderWidth: 1, borderColor: "rgba(231, 76, 60, 0.2)", marginTop: 8 },
   logoutText: { fontSize: 14, fontWeight: "700", color: COLORS.danger },
-  modalOverlay: { flex: 1, backgroundColor: COLORS.overlay, justifyContent: "flex-end" },
-  sheetContainer: { backgroundColor: COLORS.white, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 34 },
-  sheetHandle: { width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.border, alignSelf: "center", marginBottom: 16 },
-  tierModalHeader: { alignItems: "center", marginBottom: 20 },
-  tierIconBadge: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center", marginBottom: 10 },
-  modalTitle: { fontSize: 18, fontWeight: "800", color: COLORS.textMain, marginBottom: 2 },
-  modalSubTitle: { fontSize: 12, color: COLORS.textMuted },
-  boldText: { fontWeight: "700", color: COLORS.primaryDark },
-  sheetSectionTitle: { fontSize: 10, fontWeight: "800", color: COLORS.textLight, letterSpacing: 1, marginBottom: 10, marginLeft: 4 },
-  tierListContainer: { gap: 10, marginBottom: 20 },
-  tierItemCard: { backgroundColor: COLORS.cardBg, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: COLORS.border },
-  tierItemActive: { backgroundColor: COLORS.inputBg, borderColor: COLORS.primary },
-  tierItemHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 4 },
-  tierItemTitle: { fontSize: 13, fontWeight: "700", color: COLORS.textMuted },
-  tierItemTitleActive: { color: COLORS.primaryDark, fontWeight: "800" },
-  tierReqBadge: { fontSize: 10, fontWeight: "700", color: COLORS.textLight },
-  tierPerkText: { fontSize: 11, color: COLORS.textMain, lineHeight: 16 },
-  closeSheetBtn: { borderRadius: 16, overflow: "hidden" },
-  closeBtnGradient: { paddingVertical: 14, alignItems: "center" },
-  closeBtnText: { color: COLORS.white, fontSize: 14, fontWeight: "700" },
   modalOverlayCenter: { flex: 1, backgroundColor: COLORS.overlay, justifyContent: "center", alignItems: "center", paddingHorizontal: 20 },
   alertBox: { backgroundColor: COLORS.white, borderRadius: 24, padding: 24, width: "100%", maxWidth: 340, alignItems: "center", shadowColor: "#000", shadowOpacity: 0.1, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 10 },
   alertIconWrap: { width: 60, height: 60, borderRadius: 30, backgroundColor: COLORS.dangerBg, alignItems: "center", justifyContent: "center", marginBottom: 16 },
