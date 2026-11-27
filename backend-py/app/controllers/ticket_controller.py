@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
 from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt
@@ -8,8 +8,10 @@ from app.models.ticket import Ticket
 from app.models.order_item import OrderItem
 from app.models.seat import Seat
 from app.models.checkin import Checkin
+from app.models.event import Event
 
 from app.utils.auth import get_current_user_id
+from app.utils.event_time import is_event_ongoing, jakarta_now
 
 
 # =========================================================
@@ -37,6 +39,10 @@ def is_admin_or_staff():
         "cashier",
         "checkin_staff"
     ]
+
+
+def is_checkin_staff():
+    return get_jwt().get("role") == "checkin_staff"
 
 
 def can_manage_ticket(ticket):
@@ -584,18 +590,69 @@ def check_in_ticket():
             "message": "Hanya staff/admin yang dapat melakukan check-in"
         }), 403
 
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "status": "error",
+            "message": "Request body harus berupa object JSON"
+        }), 400
 
     qr_code = data.get(
         "qr_code"
     )
 
-    if not qr_code:
+    if not isinstance(qr_code, str) or not qr_code.strip():
 
         return jsonify({
             "status": "error",
             "message": "QR code wajib diisi"
         }), 400
+
+    qr_code = qr_code.strip()
+    role = get_jwt().get("role")
+    event_id = data.get("event_id")
+
+    if role == "checkin_staff" and event_id is None:
+        return jsonify({
+            "status": "error",
+            "message": "event_id wajib diisi untuk Check-in Staff"
+        }), 400
+
+    if event_id is not None:
+        if isinstance(event_id, bool) or not isinstance(event_id, (int, str)):
+            return jsonify({
+                "status": "error",
+                "message": "event_id harus berupa angka"
+            }), 400
+
+        try:
+            event_id = int(event_id)
+        except (TypeError, ValueError):
+            return jsonify({
+                "status": "error",
+                "message": "event_id harus berupa angka"
+            }), 400
+
+        if event_id < 1:
+            return jsonify({
+                "status": "error",
+                "message": "event_id harus lebih besar dari 0"
+            }), 400
+
+        event = db.session.get(Event, event_id)
+
+        if not event:
+            return jsonify({
+                "status": "error",
+                "message": "Event tidak ditemukan"
+            }), 404
+
+        if not is_event_ongoing(event, jakarta_now()):
+            return jsonify({
+                "status": "error",
+                "message": "Event tidak sedang berlangsung"
+            }), 400
 
     # ==========================
     # CARI TICKET
@@ -603,7 +660,7 @@ def check_in_ticket():
 
     ticket = Ticket.query.filter_by(
         qr_code=qr_code
-    ).first()
+    ).with_for_update().first()
 
     if not ticket:
 
@@ -611,6 +668,33 @@ def check_in_ticket():
             "status": "error",
             "message": "Ticket tidak ditemukan"
         }), 404
+
+    if event_id is not None:
+        order_item = ticket.order_item
+        ticket_category = (
+            order_item.ticket_category
+            if order_item
+            else None
+        )
+
+        if (
+            not ticket_category
+            or ticket_category.event_id != event_id
+        ):
+            return jsonify({
+                "status": "error",
+                "message": "Ticket tidak sesuai dengan event yang dipilih"
+            }), 400
+
+    existing_checkin = Checkin.query.filter_by(
+        ticket_id=ticket.id
+    ).first()
+
+    if existing_checkin:
+        return jsonify({
+            "status": "error",
+            "message": "Ticket sudah digunakan"
+        }), 400
 
     # ==========================
     # CEK STATUS
@@ -630,6 +714,12 @@ def check_in_ticket():
             "message": "Ticket sudah dibatalkan"
         }), 400
 
+    if ticket.status not in ["issued", "transferred"]:
+        return jsonify({
+            "status": "error",
+            "message": "Status ticket tidak valid untuk check-in"
+        }), 400
+
     # ==========================
     # CHECK-IN
     # ==========================
@@ -646,7 +736,7 @@ def check_in_ticket():
         checked_in_by=user_id,
         gate=gate,
         device_id=device_id,
-        checked_in_at=datetime.utcnow()
+        checked_in_at=datetime.now(timezone.utc).replace(tzinfo=None)
     )
 
     db.session.add(checkin)

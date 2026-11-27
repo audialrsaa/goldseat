@@ -4,6 +4,7 @@ from flask import Blueprint
 from app.controllers.event_controller import (
     get_events,
     get_event,
+    get_ongoing_events_for_checkin,
     create_event,
     update_event,
     delete_event,
@@ -20,6 +21,13 @@ event_bp = Blueprint("event", __name__)
 # =========================================================
 # GET ALL EVENTS
 # =========================================================
+
+@event_bp.route("/ongoing", methods=["GET"])
+@jwt_auth_required
+@role_required("checkin_staff")
+def ongoing_for_checkin():
+    return get_ongoing_events_for_checkin()
+
 
 @event_bp.route("/", methods=["GET"])
 def index():

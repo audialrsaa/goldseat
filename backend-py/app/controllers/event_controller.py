@@ -12,6 +12,7 @@ from app.models.venue import Venue
 from app.models.event_category import EventCategory
 
 from app.services.storage_service import upload_image
+from app.utils.event_time import get_ongoing_events
 
 
 # =========================================================
@@ -50,6 +51,25 @@ def get_event(id):
     return jsonify({
         "status": "success",
         "data": event.to_dict()
+    }), 200
+
+
+def get_ongoing_events_for_checkin():
+    events = get_ongoing_events()
+
+    return jsonify({
+        "status": "success",
+        "data": [
+            {
+                "id": event.id,
+                "title": event.title,
+                "event_date": event.event_date.isoformat(),
+                "start_time": event.start_time.strftime("%H:%M:%S"),
+                "end_time": event.end_time.strftime("%H:%M:%S"),
+                "venue_id": event.venue_id
+            }
+            for event in events
+        ]
     }), 200
 
 

@@ -4,6 +4,7 @@ from app.controllers.seat_controller import (
     get_seats,
     get_seat,
     create_seat,
+    create_seats_bulk,
     update_seat,
     delete_seat,
     lock_seat,
@@ -62,6 +63,24 @@ def show(id):
 def store():
 
     return create_seat()
+
+
+# =========================================================
+# BULK CREATE
+# =========================================================
+
+@seat_bp.route(
+    "/bulk",
+    methods=["POST"]
+)
+@jwt_auth_required
+@role_required(
+    "super_admin",
+    "event_manager"
+)
+def store_bulk():
+
+    return create_seats_bulk()
 
 
 # =========================================================

@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 
 from flask import request, jsonify
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
 from app.models.seat import Seat
@@ -94,12 +95,10 @@ def create_seat():
             "message": "Seat code wajib diisi"
         }), 400
 
-    # Cek ticket category
-
-    category = db.session.get(
-        TicketCategory,
-        ticket_category_id
-    )
+    # Lock the category row so concurrent seat creation cannot exceed stock.
+    category = TicketCategory.query.filter_by(
+        id=ticket_category_id
+    ).with_for_update().first()
 
     if not category:
         return jsonify({
@@ -119,6 +118,22 @@ def create_seat():
             "message": "Seat code sudah digunakan"
         }), 409
 
+    current_count = Seat.query.filter_by(
+        ticket_category_id=ticket_category_id
+    ).count()
+    remaining_stock = max(category.stock - current_count, 0)
+
+    if remaining_stock == 0:
+        return jsonify({
+            "status": "error",
+            "message": "Stok kategori sudah penuh",
+            "data": {
+                "stock": category.stock,
+                "current_count": current_count,
+                "remaining_stock": 0
+            }
+        }), 409
+
     seat = Seat(
         ticket_category_id=ticket_category_id,
         seat_code=seat_code,
@@ -126,12 +141,142 @@ def create_seat():
     )
 
     db.session.add(seat)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
 
     return jsonify({
         "status": "success",
         "message": "Seat berhasil ditambahkan",
         "data": seat.to_dict()
+    }), 201
+
+
+# =========================================================
+# BULK CREATE
+# =========================================================
+
+def create_seats_bulk():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "status": "error",
+            "message": "Request body wajib berupa object JSON"
+        }), 400
+
+    raw_category_id = data.get("ticket_category_id")
+
+    if (
+        isinstance(raw_category_id, bool)
+        or not str(raw_category_id or "").isdigit()
+        or int(raw_category_id) <= 0
+    ):
+        return jsonify({
+            "status": "error",
+            "message": "Ticket category ID tidak valid"
+        }), 400
+
+    ticket_category_id = int(raw_category_id)
+    seat_codes = data.get("seat_codes")
+
+    if not isinstance(seat_codes, list) or not seat_codes:
+        return jsonify({
+            "status": "error",
+            "message": "Seat codes wajib berupa array yang tidak kosong"
+        }), 400
+
+    normalized_codes = []
+
+    for seat_code in seat_codes:
+        if not isinstance(seat_code, str):
+            return jsonify({
+                "status": "error",
+                "message": "Setiap seat code harus berupa teks"
+            }), 400
+
+        normalized_code = seat_code.strip()
+
+        if not normalized_code or len(normalized_code) > 20:
+            return jsonify({
+                "status": "error",
+                "message": "Seat code wajib diisi dan maksimal 20 karakter"
+            }), 400
+
+        normalized_codes.append(normalized_code)
+
+    if len(set(normalized_codes)) != len(normalized_codes):
+        return jsonify({
+            "status": "error",
+            "message": "Request berisi seat code duplikat"
+        }), 409
+
+    category = TicketCategory.query.filter_by(
+        id=ticket_category_id
+    ).with_for_update().first()
+
+    if not category:
+        return jsonify({
+            "status": "error",
+            "message": "Ticket category tidak ditemukan"
+        }), 404
+
+    current_count = Seat.query.filter_by(
+        ticket_category_id=ticket_category_id
+    ).count()
+    remaining_stock = max(category.stock - current_count, 0)
+
+    if len(normalized_codes) > remaining_stock:
+        return jsonify({
+            "status": "error",
+            "message": "Jumlah kursi yang diminta melebihi sisa stok kategori",
+            "data": {
+                "stock": category.stock,
+                "current_count": current_count,
+                "remaining_stock": remaining_stock
+            }
+        }), 409
+
+    existing_seats = Seat.query.filter(
+        Seat.ticket_category_id == ticket_category_id,
+        Seat.seat_code.in_(normalized_codes)
+    ).all()
+
+    if existing_seats:
+        return jsonify({
+            "status": "error",
+            "message": "Satu atau lebih seat code sudah digunakan"
+        }), 409
+
+    seats = [
+        Seat(
+            ticket_category_id=ticket_category_id,
+            seat_code=seat_code,
+            status="available"
+        )
+        for seat_code in normalized_codes
+    ]
+
+    try:
+        db.session.add_all(seats)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
+
+    return jsonify({
+        "status": "success",
+        "message": f"{len(seats)} kursi berhasil dibuat",
+        "data": {
+            "ticket_category_id": ticket_category_id,
+            "created": len(seats),
+            "total_seats": current_count + len(seats),
+            "stock": category.stock,
+            "remaining_stock": remaining_stock - len(seats)
+        }
     }), 201
 
 

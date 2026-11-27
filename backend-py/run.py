@@ -20,6 +20,7 @@ from app.routes.order import order_bp
 from app.routes.order_item import order_item_bp
 from app.routes.payment import payment_bp
 from app.routes.ticket import ticket_bp
+from app.routes.checkin import checkin_bp
 from app.routes.ticket_transfer import ticket_transfer_bp
 from app.routes.refund import refund_bp
 from app.routes.dashboard import dashboard_bp
@@ -114,6 +115,7 @@ app.register_blueprint(order_bp, url_prefix="/api/orders")
 app.register_blueprint(order_item_bp, url_prefix="/api/order-items")
 app.register_blueprint(payment_bp, url_prefix="/api/payments")
 app.register_blueprint(ticket_bp, url_prefix="/api/tickets")
+app.register_blueprint(checkin_bp, url_prefix="/api/check-ins")
 app.register_blueprint(
     ticket_transfer_bp,
     url_prefix="/api/ticket-transfers",
