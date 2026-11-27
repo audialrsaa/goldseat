@@ -1,4 +1,6 @@
 from flask import Blueprint
+from app.middleware.auth_middleware import jwt_auth_required
+from app.middleware.role_middleware import role_required
 
 from app.controllers.ticket_controller import (
     create_ticket,
@@ -84,10 +86,8 @@ def delete(id):
 # CHECK-IN
 # =========================================================
 
-@ticket_bp.route(
-    "/check-in",
-    methods=["POST"]
-)
+@ticket_bp.route("/check-in", methods=["POST"])
+@jwt_auth_required
+@role_required("checkin_staff")
 def check_in():
-
     return check_in_ticket()

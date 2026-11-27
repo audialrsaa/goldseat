@@ -1,339 +1,365 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowRight,
+  Activity,
   CalendarDays,
-  Clock3,
-  MapPin,
-  RefreshCw,
-  ShieldCheck,
+  Clock,
+  History,
+  ScanLine,
   TicketCheck,
+  RefreshCw,
+  AlertCircle,
+  ArrowRight,
 } from "lucide-react";
 
 import {
   fetchCheckinDashboard,
   fetchOngoingEvents,
 } from "../../../lib/checkin-api";
+
 import { saveSelectedCheckinEvent } from "../../../lib/checkin-session";
 
-function formatEventDate(value) {
-  if (!value) return "Tanggal belum tersedia";
+const dateFormatter = new Intl.DateTimeFormat("id-ID", {
+  dateStyle: "medium",
+  timeZone: "Asia/Jakarta",
+});
 
-  const [year, month, day] = value.split("-").map(Number);
-  const date = new Date(year, month - 1, day);
-
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(date);
-}
-
-function formatEventTime(value) {
-  return value ? value.slice(0, 5) : "--:--";
-}
-
-function formatCheckinTime(value) {
+function formatDate(value) {
   if (!value) return "-";
 
-  const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
-  const date = new Date(hasTimezone ? value : `${value}Z`);
+  const date = new Date(value);
 
-  if (Number.isNaN(date.getTime())) return "-";
+  return Number.isNaN(date.getTime())
+    ? value
+    : dateFormatter.format(date);
+}
+
+function formatTime(value) {
+  if (!value) return "-";
+
+  return String(value).slice(0, 5);
+}
+
+function formatDateTime(value) {
+  if (!value) return "-";
+
+  let dateValue = value;
+
+  if (
+    typeof dateValue === "string" &&
+    !dateValue.endsWith("Z") &&
+    !/[+-]\d{2}:\d{2}$/.test(dateValue)
+  ) {
+    dateValue += "Z";
+  }
+
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) return value;
 
   return new Intl.DateTimeFormat("id-ID", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Jakarta",
   }).format(date);
 }
 
-function StatCard({ label, value, icon: Icon }) {
+function StatCard({ title, value, icon: Icon, description }) {
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5">
-      <div className="flex items-center justify-between text-zinc-500">
-        <span className="font-mono text-[10px] uppercase tracking-widest">
-          {label}
-        </span>
-        <Icon size={17} />
+    <div className="rounded-2xl border border-white/10 bg-zinc-900 p-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <p className="text-sm text-zinc-400">{title}</p>
+          <h2 className="mt-2 text-3xl font-bold text-white">
+            {value ?? 0}
+          </h2>
+        </div>
+
+        <div className="rounded-xl bg-violet-500/10 p-3 text-violet-400">
+          <Icon size={23} />
+        </div>
       </div>
-      <div className="mt-3 font-display text-3xl font-bold text-zinc-50">
-        {value}
-      </div>
+
+      <p className="mt-4 text-xs text-zinc-500">{description}</p>
     </div>
   );
 }
 
 export default function CheckinDashboardPage() {
-  const [events, setEvents] = useState([]);
   const [dashboard, setDashboard] = useState(null);
-  const [eventsLoading, setEventsLoading] = useState(true);
-  const [dashboardLoading, setDashboardLoading] = useState(true);
-  const [eventsError, setEventsError] = useState("");
-  const [dashboardError, setDashboardError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [events, setEvents] = useState([]);
+  const [selectedEvent, setSelectedEvent] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  async function loadDashboard() {
+    try {
+      setLoading(true);
+      setError("");
+
+      const [dashboardData, ongoingEvents] = await Promise.all([
+        fetchCheckinDashboard(),
+        fetchOngoingEvents(),
+      ]);
+
+      setDashboard(dashboardData);
+      setEvents(ongoingEvents);
+
+      const savedEvent = localStorage.getItem(
+        "goldseat_selected_checkin_event"
+      );
+
+      if (savedEvent) {
+        try {
+          const parsed = JSON.parse(savedEvent);
+          const stillAvailable = ongoingEvents.find(
+            (event) => Number(event.id) === Number(parsed.id)
+          );
+
+          if (stillAvailable) {
+            setSelectedEvent(String(stillAvailable.id));
+          }
+        } catch {
+          localStorage.removeItem(
+            "goldseat_selected_checkin_event"
+          );
+        }
+      }
+    } catch (err) {
+      setError(err.message || "Gagal memuat dashboard.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    let active = true;
+    loadDashboard();
+  }, []);
 
-    fetchOngoingEvents()
-      .then((result) => {
-        if (active) setEvents(result);
-      })
-      .catch((error) => {
-        if (active) setEventsError(error.message);
-      })
-      .finally(() => {
-        if (active) setEventsLoading(false);
-      });
+  function handleSelectEvent(eventId) {
+    setSelectedEvent(eventId);
 
-    fetchCheckinDashboard()
-      .then((result) => {
-        if (active) setDashboard(result);
-      })
-      .catch((error) => {
-        if (active) setDashboardError(error.message);
-      })
-      .finally(() => {
-        if (active) setDashboardLoading(false);
-      });
+    const event = events.find(
+      (item) => String(item.id) === String(eventId)
+    );
 
-    return () => {
-      active = false;
-    };
-  }, [refreshKey]);
-
-  function chooseEvent(event) {
-    saveSelectedCheckinEvent(event);
+    saveSelectedCheckinEvent(event || null);
   }
 
-  function refreshDashboard() {
-    setEventsLoading(true);
-    setDashboardLoading(true);
-    setEventsError("");
-    setDashboardError("");
-    setRefreshKey((key) => key + 1);
-  }
+  const recentCheckins = dashboard?.recent_checkins || [];
 
-  const stats = dashboardLoading
-    ? "..."
-    : dashboardError
-      ? "—"
-      : null;
+  const totalOngoingCheckins = (
+    dashboard?.ongoing_events || []
+  ).reduce(
+    (total, event) => total + Number(event.checkins || 0),
+    0
+  );
 
   return (
-    <main className="px-4 pb-10 pt-6 sm:px-6 md:px-8 md:pt-7">
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-violet-300">
-            Operasional acara
-          </p>
-          <h2 className="mt-2 font-display text-2xl font-bold text-white sm:text-[28px]">
-            Dashboard Check-in
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400">
-            Pilih event yang sedang berlangsung untuk mulai memeriksa tiket.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={refreshDashboard}
-          className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 px-3.5 py-2.5 text-sm text-zinc-300 transition hover:bg-zinc-900"
-        >
-          <RefreshCw size={15} />
-          Muat ulang
-        </button>
-      </div>
-
-      {dashboardError && (
-        <div
-          role="alert"
-          className="mb-5 rounded-xl border border-rose-900/60 bg-rose-950/40 px-4 py-3 text-sm text-rose-300"
-        >
-          Gagal memuat statistik check-in: {dashboardError}
-        </div>
-      )}
-
-      <section
-        aria-label="Statistik check-in"
-        className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2"
-      >
-        <StatCard
-          label="Check-in hari ini"
-          value={
-            stats ??
-            (dashboard?.checkins_today ?? 0).toLocaleString("id-ID")
-          }
-          icon={TicketCheck}
-        />
-        <StatCard
-          label="Check-in event berlangsung"
-          value={
-            stats ??
-            (dashboard?.checkins_ongoing_events ?? 0).toLocaleString("id-ID")
-          }
-          icon={ShieldCheck}
-        />
-      </section>
-
-      <section className="mb-8">
-        <div className="mb-4 flex items-end justify-between gap-3">
+    <main className="min-h-screen bg-zinc-950 px-4 py-8 text-white sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h3 className="font-display text-lg font-semibold text-white">
-              Event sedang berlangsung
-            </h3>
-            <p className="mt-1 text-sm text-zinc-500">
-              Daftar ini dimuat langsung dari server.
+            <p className="mb-2 text-sm font-medium text-violet-400">
+              GOLDSEAT STAFF
+            </p>
+
+            <h1 className="text-3xl font-bold">
+              Check-in Dashboard
+            </h1>
+
+            <p className="mt-2 text-sm text-zinc-400">
+              Pantau aktivitas check-in event secara langsung.
             </p>
           </div>
-          {!eventsLoading && !eventsError && (
-            <span className="rounded-full border border-zinc-800 bg-zinc-950/60 px-3 py-1 font-mono text-xs text-zinc-400">
-              {events.length} event
-            </span>
-          )}
+
+          <button
+            onClick={loadDashboard}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm hover:bg-zinc-800 disabled:opacity-50"
+          >
+            <RefreshCw
+              size={16}
+              className={loading ? "animate-spin" : ""}
+            />
+            Refresh
+          </button>
         </div>
 
-        {eventsError && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-900/60 bg-rose-950/40 px-4 py-3 text-sm text-rose-300"
-          >
-            Gagal memuat event: {eventsError}
+        {error && (
+          <div className="mb-6 flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+            <AlertCircle size={19} />
+            {error}
           </div>
         )}
 
-        {eventsLoading && (
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-6 text-sm text-zinc-400">
-            Memuat daftar event...
+        {loading && !dashboard ? (
+          <div className="rounded-2xl border border-white/10 bg-zinc-900 p-10 text-center text-zinc-400">
+            Memuat dashboard...
           </div>
-        )}
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              <StatCard
+                title="Check-in Hari Ini"
+                value={dashboard?.checkins_today}
+                icon={TicketCheck}
+                description="Total tiket yang sudah diperiksa hari ini."
+              />
 
-        {!eventsLoading && !eventsError && events.length === 0 && (
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 px-6 py-10 text-center">
-            <CalendarDays className="mx-auto text-zinc-600" size={28} />
-            <p className="mt-3 font-medium text-zinc-200">
-              Tidak ada event yang sedang berlangsung
-            </p>
-            <p className="mt-1 text-sm text-zinc-500">
-              Event akan muncul di sini saat waktu mulai tercapai dan belum
-              melewati waktu selesai.
-            </p>
-          </div>
-        )}
+              <StatCard
+                title="Check-in Event Berlangsung"
+                value={totalOngoingCheckins}
+                icon={Activity}
+                description="Check-in pada event yang sedang berlangsung."
+              />
 
-        {!eventsLoading && !eventsError && events.length > 0 && (
-          <div className="grid gap-4 lg:grid-cols-2">
-            {events.map((event) => (
-              <article
-                key={event.id}
-                className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-900/70 bg-emerald-950/40 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                      Sedang berlangsung
-                    </span>
-                    <h4 className="mt-3 font-display text-lg font-semibold text-white">
-                      {event.title}
-                    </h4>
-                  </div>
-                  <span className="font-mono text-xs text-zinc-500">
-                    #{event.id}
-                  </span>
+              <StatCard
+                title="Event Berlangsung"
+                value={events.length}
+                icon={CalendarDays}
+                description="Event yang saat ini tersedia untuk check-in."
+              />
+            </div>
+
+            <section className="mt-8 rounded-2xl border border-white/10 bg-zinc-900 p-5 sm:p-6">
+              <div className="mb-5 flex items-center gap-3">
+                <div className="rounded-xl bg-violet-500/10 p-3 text-violet-400">
+                  <ScanLine size={22} />
                 </div>
 
-                <div className="mt-4 grid gap-2 text-sm text-zinc-400 sm:grid-cols-2">
-                  <p className="flex items-center gap-2">
-                    <CalendarDays size={15} className="text-violet-300" />
-                    {formatEventDate(event.event_date)}
+                <div>
+                  <h2 className="font-semibold">Mulai Check-in</h2>
+                  <p className="text-sm text-zinc-400">
+                    Pilih event sebelum membuka scanner.
                   </p>
-                  <p className="flex items-center gap-2">
-                    <Clock3 size={15} className="text-violet-300" />
-                    {formatEventTime(event.start_time)}–{formatEventTime(event.end_time)}
+                </div>
+              </div>
+
+              {events.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/10 p-6 text-center">
+                  <CalendarDays
+                    size={30}
+                    className="mx-auto mb-3 text-zinc-500"
+                  />
+
+                  <p className="font-medium text-zinc-300">
+                    Tidak ada event berlangsung
                   </p>
-                  {event.venue_id != null && (
-                    <p className="flex items-center gap-2 sm:col-span-2">
-                      <MapPin size={15} className="text-violet-300" />
-                      Venue #{event.venue_id}
-                    </p>
-                  )}
+
+                  <p className="mt-1 text-sm text-zinc-500">
+                    Event akan muncul di sini ketika sudah memasuki
+                    waktu berlangsung.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-4 sm:flex-row">
+                  <select
+                    value={selectedEvent}
+                    onChange={(e) =>
+                      handleSelectEvent(e.target.value)
+                    }
+                    className="min-h-12 flex-1 rounded-xl border border-white/10 bg-zinc-950 px-4 text-sm text-white outline-none focus:border-violet-500"
+                  >
+                    <option value="">Pilih event berlangsung</option>
+
+                    {events.map((event) => (
+                      <option key={event.id} value={event.id}>
+                        {event.title}
+                      </option>
+                    ))}
+                  </select>
+
+                  <Link
+                    href="/checkin-staff/scanner"
+                    onClick={(e) => {
+                      if (!selectedEvent) {
+                        e.preventDefault();
+                        alert("Pilih event terlebih dahulu.");
+                      }
+                    }}
+                    className={`inline-flex items-center justify-center gap-2 rounded-xl px-6 py-3 text-sm font-semibold ${
+                      selectedEvent
+                        ? "bg-violet-600 text-white hover:bg-violet-500"
+                        : "cursor-not-allowed bg-zinc-700 text-zinc-400"
+                    }`}
+                  >
+                    <ScanLine size={18} />
+                    Buka Scanner
+                  </Link>
+                </div>
+              )}
+            </section>
+
+            <section className="mt-8">
+              <div className="mb-5 flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-semibold">
+                    Check-in Terbaru
+                  </h2>
+                  <p className="mt-1 text-sm text-zinc-400">
+                    Aktivitas check-in terakhir.
+                  </p>
                 </div>
 
                 <Link
-                  href="/checkin-staff/scanner"
-                  onClick={() => chooseEvent(event)}
-                  className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-400 px-4 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-violet-300"
+                  href="/checkin-staff/history"
+                  className="inline-flex items-center gap-2 text-sm text-violet-400 hover:text-violet-300"
                 >
-                  Pilih event
+                  Lihat semua
                   <ArrowRight size={16} />
                 </Link>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+              </div>
 
-      <section>
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <h3 className="font-display text-lg font-semibold text-white">
-              Aktivitas check-in terbaru
-            </h3>
-            <p className="mt-1 text-sm text-zinc-500">
-              Aktivitas yang dilakukan oleh akun Anda.
-            </p>
-          </div>
-          <Link
-            href="/checkin-staff/history"
-            className="text-sm font-medium text-violet-300 transition hover:text-violet-200"
-          >
-            Lihat riwayat
-          </Link>
-        </div>
+              <div className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-900">
+                {recentCheckins.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-zinc-500">
+                    Belum ada aktivitas check-in.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-white/5">
+                    {recentCheckins.map((item, index) => (
+                      <div
+                        key={item.checkin_id || index}
+                        className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="rounded-xl bg-emerald-500/10 p-3 text-emerald-400">
+                            <TicketCheck size={20} />
+                          </div>
 
-        {dashboardLoading && (
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-5 text-sm text-zinc-400">
-            Memuat aktivitas...
-          </div>
-        )}
+                          <div>
+                            <p className="font-medium">
+                              {item.owner_name || "Nama tidak tersedia"}
+                            </p>
 
-        {!dashboardLoading && !dashboardError && (
-          <div className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950/60">
-            {dashboard?.recent_checkins?.length ? (
-              <ul className="divide-y divide-zinc-800">
-                {dashboard.recent_checkins.map((activity) => (
-                  <li
-                    key={activity.checkin_id}
-                    className="flex flex-col gap-1 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-zinc-100">
-                        Tiket {activity.ticket_number || "-"}
-                        {activity.owner_name
-                          ? ` · ${activity.owner_name}`
-                          : ""}
-                      </p>
-                      <p className="mt-1 truncate text-xs text-zinc-500">
-                        {activity.event_name || "Event"}
-                        {activity.gate ? ` · ${activity.gate}` : ""}
-                      </p>
-                    </div>
-                    <time className="shrink-0 text-xs text-zinc-500">
-                      {formatCheckinTime(activity.checked_in_at)}
-                    </time>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="px-5 py-8 text-center text-sm text-zinc-500">
-                Belum ada aktivitas check-in.
-              </p>
-            )}
-          </div>
+                            <p className="mt-1 text-xs text-zinc-500">
+                              {item.ticket_number || "-"}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="sm:text-right">
+                          <p className="text-sm text-zinc-300">
+                            {item.event_name || "-"}
+                          </p>
+
+                          <p className="mt-1 text-xs text-zinc-500">
+                            {formatDateTime(item.checked_in_at)}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          </>
         )}
-      </section>
+      </div>
     </main>
   );
 }

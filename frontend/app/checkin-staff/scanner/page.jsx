@@ -1,396 +1,735 @@
+
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
+  ScanLine,
   ArrowLeft,
-  Camera,
-  CheckCircle2,
-  Clock3,
   TicketCheck,
+  RefreshCw,
+  AlertCircle,
+  CheckCircle2,
+  CalendarDays,
+  User,
+  Camera,
+  CameraOff,
+  Keyboard,
+  RotateCw,
 } from "lucide-react";
-import Swal from "sweetalert2";
 
 import {
   fetchOngoingEvents,
-  fetchCheckinDashboard,
   fetchCheckinHistory,
   submitTicketCheckin,
 } from "../../../lib/checkin-api";
+
 import {
-  clearSelectedCheckinEvent,
   getSelectedCheckinEvent,
+  clearSelectedCheckinEvent,
+  saveSelectedCheckinEvent,
 } from "../../../lib/checkin-session";
 
-function formatEventDate(value) {
+function formatDateTime(value) {
   if (!value) return "-";
 
-  const [year, month, day] = value.split("-").map(Number);
+  let dateValue = value;
 
-  return new Intl.DateTimeFormat("id-ID", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(new Date(year, month - 1, day));
-}
+  if (
+    typeof dateValue === "string" &&
+    !dateValue.endsWith("Z") &&
+    !/[+-]\d{2}:\d{2}$/.test(dateValue)
+  ) {
+    dateValue += "Z";
+  }
 
-function formatCheckinTime(value) {
-  if (!value) return "-";
+  const date = new Date(dateValue);
 
-  const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
-  const date = new Date(hasTimezone ? value : `${value}Z`);
-
-  if (Number.isNaN(date.getTime())) return "-";
+  if (Number.isNaN(date.getTime())) return value;
 
   return new Intl.DateTimeFormat("id-ID", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Jakarta",
   }).format(date);
 }
 
 export default function CheckinScannerPage() {
-  const [selectedEvent, setSelectedEvent] = useState(null);
-  const [selectionLoaded, setSelectionLoaded] = useState(false);
-  const [selectionError, setSelectionError] = useState("");
+  const [event, setEvent] = useState(null);
+  const [ongoingEvents, setOngoingEvents] = useState([]);
+
   const [qrCode, setQrCode] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [recentCheckins, setRecentCheckins] = useState([]);
   const [result, setResult] = useState(null);
-  const [dashboard, setDashboard] = useState(null);
-  const [recentHistory, setRecentHistory] = useState([]);
-  const [refreshError, setRefreshError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
 
-    Promise.resolve()
-      .then(() => {
-        const storedEvent = getSelectedCheckinEvent();
+  const [scannerActive, setScannerActive] = useState(false);
+  const [scannerLoading, setScannerLoading] = useState(false);
+  const [scannerError, setScannerError] = useState("");
+  const [cameraId, setCameraId] = useState("");
 
-        if (!storedEvent) return null;
+  const scannerRef = useRef(null);
+  const scannerInstanceRef = useRef(null);
+  const scanLockRef = useRef(false);
+  const mountedRef = useRef(false);
 
-        return fetchOngoingEvents().then((events) => ({
-          storedEvent,
-          events,
-        }));
-      })
-      .then((selection) => {
-        if (!active || !selection) return;
+  async function loadScannerData() {
+    try {
+      setLoading(true);
+      setError("");
 
-        const currentEvent = selection.events.find(
-          (event) => String(event.id) === String(selection.storedEvent.id)
+      const [events, history] = await Promise.all([
+        fetchOngoingEvents(),
+        fetchCheckinHistory({ page: 1, perPage: 5 }),
+      ]);
+
+      setOngoingEvents(events);
+      setRecentCheckins(history.data || []);
+
+      const savedEvent = getSelectedCheckinEvent();
+
+      if (savedEvent) {
+        const activeEvent = events.find(
+          (item) => Number(item.id) === Number(savedEvent.id)
         );
 
-        if (currentEvent) {
-          setSelectedEvent(currentEvent);
+        if (activeEvent) {
+          setEvent(activeEvent);
+          saveSelectedCheckinEvent(activeEvent);
         } else {
+          setEvent(null);
           clearSelectedCheckinEvent();
-          setSelectionError(
+
+          setError(
             "Event yang dipilih sudah tidak berlangsung. Silakan pilih event lain."
           );
         }
-      })
-      .catch((error) => {
-        if (!active) return;
-        setSelectionError(
-          `Event tidak dapat diverifikasi: ${error.message}`
-        );
-      })
-      .finally(() => {
-        if (active) setSelectionLoaded(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!selectedEvent) return undefined;
-
-    let active = true;
-
-    Promise.allSettled([
-      fetchCheckinDashboard(),
-      fetchCheckinHistory({
-        eventId: selectedEvent.id,
-        page: 1,
-        perPage: 5,
-      }),
-    ]).then(([dashboardResult, historyResult]) => {
-      if (!active) return;
-
-      const errors = [];
-
-      if (dashboardResult.status === "fulfilled") {
-        setDashboard(dashboardResult.value);
       } else {
-        errors.push(dashboardResult.reason.message);
+        setEvent(null);
       }
-
-      if (historyResult.status === "fulfilled") {
-        setRecentHistory(historyResult.value.data);
-      } else {
-        errors.push(historyResult.reason.message);
-      }
-
-      setRefreshError(errors.join(" "));
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [refreshKey, selectedEvent]);
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-
-    if (submitting || !selectedEvent || !qrCode.trim()) return;
-
-    setSubmitting(true);
-    setResult(null);
-
-    try {
-      const checkin = await submitTicketCheckin({
-        qr_code: qrCode.trim(),
-        event_id: selectedEvent.id,
-      });
-
-      setQrCode("");
-      setResult({
-        success: true,
-        ticket: checkin.ticket,
-      });
-
-      await Swal.fire({
-        title: "Check-in berhasil",
-        text: `Tiket ${checkin.ticket.ticket_number || ""} berhasil diproses.`,
-        icon: "success",
-        background: "#18181b",
-        color: "#f4f4f5",
-        confirmButtonColor: "#a78bfa",
-      });
-
-      setRefreshKey((key) => key + 1);
-    } catch (error) {
-      setResult({
-        success: false,
-        message: error.message,
-      });
-
-      await Swal.fire({
-        title: "Check-in gagal",
-        text: error.message,
-        icon: "error",
-        background: "#18181b",
-        color: "#f4f4f5",
-        confirmButtonColor: "#e11d48",
-      });
+    } catch (err) {
+      setError(err.message || "Gagal memuat scanner.");
     } finally {
-      setSubmitting(false);
+      setLoading(false);
     }
   }
 
-  if (!selectionLoaded) {
-    return (
-      <main className="px-4 py-8 text-sm text-zinc-400 sm:px-6 md:px-8">
-        Memuat event terpilih...
-      </main>
-    );
+  useEffect(() => {
+    mountedRef.current = true;
+    loadScannerData();
+
+    return () => {
+      mountedRef.current = false;
+
+      const scanner = scannerInstanceRef.current;
+
+      if (scanner) {
+        scanner.stop().catch(() => {});
+      }
+    };
+  }, []);
+
+  async function stopCamera() {
+    const scanner = scannerInstanceRef.current;
+
+    if (!scanner) {
+      if (mountedRef.current) {
+        setScannerActive(false);
+        setScannerLoading(false);
+      }
+      return;
+    }
+
+    try {
+      if (scanner.isScanning) {
+        await scanner.stop();
+      }
+    } catch (err) {
+      console.warn("Gagal menghentikan kamera:", err);
+    } finally {
+      try {
+        scanner.clear();
+      } catch (err) {
+        console.warn("Gagal membersihkan scanner:", err);
+      }
+
+      if (scannerInstanceRef.current === scanner) {
+        scannerInstanceRef.current = null;
+      }
+
+      if (mountedRef.current) {
+        setScannerActive(false);
+        setScannerLoading(false);
+      }
+    }
   }
 
-  if (!selectedEvent) {
-    return (
-      <main className="px-4 pb-10 pt-6 sm:px-6 md:px-8">
-        <div className="mx-auto max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-950/60 p-6 text-center sm:p-10">
-          <TicketCheck className="mx-auto text-violet-300" size={34} />
-          <h2 className="mt-4 font-display text-xl font-semibold text-white">
-            Pilih event terlebih dahulu
-          </h2>
-          <p className="mt-2 text-sm leading-6 text-zinc-400">
-            {selectionError ||
-              "Halaman check-in hanya dapat digunakan setelah memilih event yang sedang berlangsung dari dashboard."}
-          </p>
-          <Link
-            href="/checkin-staff/dashboard"
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-violet-400 px-4 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-violet-300"
-          >
-            <ArrowLeft size={16} />
-            Pilih event
-          </Link>
-        </div>
-      </main>
+  async function handleEventChange(eventId) {
+    if (scannerInstanceRef.current) {
+      await stopCamera();
+    }
+
+    const selected = ongoingEvents.find(
+      (item) => String(item.id) === String(eventId)
     );
+
+    setEvent(selected || null);
+    setResult(null);
+    setError("");
+    setScannerError("");
+
+    if (selected) {
+      saveSelectedCheckinEvent(selected);
+    } else {
+      clearSelectedCheckinEvent();
+    }
   }
+
+  async function processCheckin(code) {
+    const cleanCode = String(code || "").trim();
+
+    if (!cleanCode || !event || scanLockRef.current) {
+      return;
+    }
+
+    scanLockRef.current = true;
+
+    setError("");
+    setResult(null);
+    setSubmitting(true);
+
+    try {
+      await stopCamera();
+
+      const latestEvents = await fetchOngoingEvents();
+
+      const stillActive = latestEvents.find(
+        (item) => Number(item.id) === Number(event.id)
+      );
+
+      if (!stillActive) {
+        setEvent(null);
+        clearSelectedCheckinEvent();
+        setOngoingEvents(latestEvents);
+
+        throw new Error(
+          "Event sudah tidak berlangsung. Silakan pilih event lain."
+        );
+      }
+
+      const response = await submitTicketCheckin({
+        qr_code: cleanCode,
+        event_id: event.id,
+      });
+
+      setResult(response);
+      setQrCode("");
+
+      const history = await fetchCheckinHistory({
+        page: 1,
+        perPage: 5,
+      });
+
+      setRecentCheckins(history.data || []);
+    } catch (err) {
+      setError(err.message || "Check-in gagal.");
+    } finally {
+      setSubmitting(false);
+      scanLockRef.current = false;
+    }
+  }
+
+  async function handleManualSubmit(e) {
+    e.preventDefault();
+    await processCheckin(qrCode);
+  }
+
+  async function startCamera() {
+    if (!event) {
+      setScannerError("Pilih event terlebih dahulu.");
+      return;
+    }
+
+    if (submitting || scannerLoading || scannerActive) {
+      return;
+    }
+
+    setScannerError("");
+    setError("");
+    setResult(null);
+    setScannerLoading(true);
+
+    let scanner = null;
+
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+
+      if (!scannerRef.current) {
+        throw new Error("Area kamera belum siap. Coba refresh halaman.");
+      }
+
+      scanner = new Html5Qrcode("goldseat-qr-reader");
+      scannerInstanceRef.current = scanner;
+
+      const cameras = await Html5Qrcode.getCameras();
+
+      if (!cameras || cameras.length === 0) {
+        throw new Error("Tidak ada kamera yang terdeteksi.");
+      }
+
+      const selectedCamera =
+        cameras.find((camera) => camera.id === cameraId) ||
+        cameras.find((camera) =>
+          /back|rear|environment|belakang/i.test(camera.label)
+        ) ||
+        cameras[0];
+
+      setCameraId(selectedCamera.id);
+
+      await scanner.start(
+        selectedCamera.id,
+        {
+          fps: 10,
+          qrbox: (viewWidth, viewHeight) => {
+            const size = Math.min(
+              220,
+              Math.floor(Math.min(viewWidth, viewHeight) * 0.7)
+            );
+
+            return {
+              width: size,
+              height: size,
+            };
+          },
+          aspectRatio: 1,
+        },
+        async (decodedText) => {
+          if (scanLockRef.current) return;
+          await processCheckin(decodedText);
+        },
+        () => {}
+      );
+
+      if (mountedRef.current) {
+        setScannerActive(true);
+      }
+    } catch (err) {
+      if (scanner) {
+        try {
+          if (scanner.isScanning) {
+            await scanner.stop();
+          }
+          scanner.clear();
+        } catch (cleanupError) {
+          console.warn("Gagal membersihkan kamera:", cleanupError);
+        }
+      }
+
+      if (scannerInstanceRef.current === scanner) {
+        scannerInstanceRef.current = null;
+      }
+
+      setScannerError(
+        err?.message ||
+          "Tidak dapat mengakses kamera. Periksa izin kamera browser."
+      );
+
+      setScannerActive(false);
+    } finally {
+      if (mountedRef.current) {
+        setScannerLoading(false);
+      }
+    }
+  }
+
+  async function switchCamera() {
+    if (!scannerActive || submitting) return;
+
+    await stopCamera();
+    setCameraId("");
+
+    setTimeout(() => {
+      startCamera();
+    }, 200);
+  }
+
+  const ticket = result?.ticket || result?.data?.ticket;
+  const checkin = result?.checkin || result?.data?.checkin;
 
   return (
-    <main className="px-4 pb-10 pt-6 sm:px-6 md:px-8 md:pt-7">
-      <div className="mx-auto max-w-4xl">
-        <Link
-          href="/checkin-staff/dashboard"
-          className="inline-flex items-center gap-2 text-sm text-zinc-400 transition hover:text-white"
-        >
-          <ArrowLeft size={15} />
-          Ganti event
-        </Link>
+    <main className="min-h-screen bg-zinc-950 px-4 py-8 text-white sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-5xl">
 
-        <section className="mt-4 rounded-2xl border border-violet-400/20 bg-gradient-to-br from-violet-400/10 to-zinc-950/60 p-5 sm:p-6">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-900/70 bg-emerald-950/40 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                Event dipilih
-              </span>
-              <h2 className="mt-3 font-display text-xl font-bold text-white sm:text-2xl">
-                {selectedEvent.title}
-              </h2>
-              <p className="mt-2 text-sm text-zinc-400">
-                {formatEventDate(selectedEvent.event_date)}
-                {selectedEvent.start_time && selectedEvent.end_time
-                  ? ` · ${selectedEvent.start_time.slice(0, 5)}–${selectedEvent.end_time.slice(0, 5)}`
-                  : ""}
-              </p>
-            </div>
-            <span className="rounded-full border border-zinc-700 px-3 py-1 font-mono text-xs text-zinc-400">
-              Event #{selectedEvent.id}
-            </span>
+        {/* HEADER */}
+        <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <Link
+              href="/checkin-staff/dashboard"
+              className="mb-3 inline-flex items-center gap-2 text-sm text-violet-400 hover:text-violet-300"
+            >
+              <ArrowLeft size={16} />
+              Kembali ke Dashboard
+            </Link>
+
+            <h1 className="flex items-center gap-3 text-3xl font-bold">
+              <ScanLine className="text-violet-400" />
+              Ticket Scanner
+            </h1>
+
+            <p className="mt-2 text-sm text-zinc-400">
+              Scan QR Code tiket menggunakan kamera atau input manual.
+            </p>
           </div>
-        </section>
 
-        <section className="mt-5 grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5 sm:p-6">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-400/10 text-violet-300">
-                <Camera size={19} />
-              </div>
-              <div>
-                <h3 className="font-display text-base font-semibold text-white">
-                  Periksa tiket
-                </h3>
-                <p className="text-xs text-zinc-500">
-                  Pemindaian kamera belum tersedia di project ini.
-                </p>
-              </div>
-            </div>
+          <button
+            onClick={loadScannerData}
+            disabled={loading || submitting || scannerLoading || scannerActive}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm hover:bg-zinc-800 disabled:opacity-50"
+          >
+            <RefreshCw
+              size={16}
+              className={loading ? "animate-spin" : ""}
+            />
+            Refresh
+          </button>
+        </div>
 
-            <form onSubmit={handleSubmit} className="mt-6">
-              <label
-                htmlFor="qr-code"
-                className="mb-2 block text-sm font-medium text-zinc-300"
-              >
-                Masukkan kode QR tiket
-              </label>
-              <input
-                id="qr-code"
-                name="qr_code"
-                type="text"
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck="false"
-                value={qrCode}
-                onChange={(event) => setQrCode(event.target.value)}
-                disabled={submitting}
-                placeholder="Pindai atau ketik kode QR"
-                className="w-full rounded-xl border border-zinc-700 bg-[#0a0a0e] px-4 py-3.5 text-base text-white outline-none transition placeholder:text-zinc-600 focus:border-violet-400 focus:ring-4 focus:ring-violet-400/10 disabled:opacity-60"
-              />
-              <p className="mt-2 text-xs leading-5 text-zinc-500">
-                QR akan diverifikasi terhadap event terpilih oleh backend.
-              </p>
-              <button
-                type="submit"
-                disabled={submitting || !qrCode.trim()}
-                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-violet-400 px-4 py-3.5 text-sm font-semibold text-zinc-950 transition hover:bg-violet-300 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <TicketCheck size={17} />
-                {submitting ? "Memproses..." : "Validasi & check-in"}
-              </button>
-            </form>
+        {loading ? (
+          <div className="rounded-2xl border border-white/10 bg-zinc-900 p-12 text-center text-zinc-400">
+            Memuat scanner...
+          </div>
+        ) : (
+          <>
+            <section className="rounded-2xl border border-white/10 bg-zinc-900 p-5 sm:p-7">
 
-            {result && (
-              <div
-                role={result.success ? "status" : "alert"}
-                className={`mt-5 flex items-start gap-3 rounded-xl border px-4 py-3 ${
-                  result.success
-                    ? "border-emerald-900/70 bg-emerald-950/30 text-emerald-200"
-                    : "border-rose-900/70 bg-rose-950/30 text-rose-200"
-                }`}
-              >
-                {result.success ? (
-                  <CheckCircle2 size={18} className="mt-0.5 shrink-0" />
-                ) : (
-                  <AlertCircle size={18} className="mt-0.5 shrink-0" />
-                )}
-                <div className="text-sm">
-                  <p className="font-semibold">
-                    {result.success ? "Tiket berhasil digunakan" : "Tiket tidak dapat diproses"}
-                  </p>
-                  <p className="mt-1 text-current/80">
-                    {result.success
-                      ? `${result.ticket.ticket_number || "Tiket"}${result.ticket.owner_name ? ` · ${result.ticket.owner_name}` : ""}`
-                      : result.message}
+              {/* EVENT */}
+              <div className="mb-6 flex items-center gap-3">
+                <div className="rounded-xl bg-violet-500/10 p-3 text-violet-400">
+                  <CalendarDays size={22} />
+                </div>
+
+                <div>
+                  <h2 className="font-semibold">Event Check-in</h2>
+                  <p className="text-sm text-zinc-400">
+                    Pilih event yang sedang berlangsung.
                   </p>
                 </div>
               </div>
-            )}
-          </div>
 
-          <aside className="space-y-5">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
-                <p className="text-[10px] uppercase tracking-widest text-zinc-500">
-                  Check-in hari ini
-                </p>
-                <p className="mt-2 font-display text-2xl font-bold text-white">
-                  {dashboard?.checkins_today ?? "—"}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4">
-                <p className="text-[10px] uppercase tracking-widest text-zinc-500">
-                  Event berjalan
-                </p>
-                <p className="mt-2 font-display text-2xl font-bold text-white">
-                  {dashboard?.checkins_ongoing_events ?? "—"}
-                </p>
-              </div>
-            </div>
+              <select
+                value={event?.id || ""}
+                onChange={(e) => handleEventChange(e.target.value)}
+                disabled={submitting || scannerActive || scannerLoading}
+                className="mb-6 w-full rounded-xl border border-white/10 bg-zinc-950 px-4 py-3 text-sm outline-none focus:border-violet-500"
+              >
+                <option value="">Pilih event</option>
 
-            {refreshError && (
-              <p role="status" className="text-xs text-amber-300">
-                Statistik/riwayat belum dapat diperbarui: {refreshError}
-              </p>
-            )}
+                {ongoingEvents.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.title}
+                  </option>
+                ))}
+              </select>
 
-            <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950/60">
-              <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3.5">
-                <Clock3 size={15} className="text-violet-300" />
-                <h3 className="text-sm font-semibold text-white">
-                  Check-in terbaru
-                </h3>
-              </div>
-              {recentHistory.length > 0 ? (
-                <ul className="divide-y divide-zinc-800">
-                  {recentHistory.map((item) => (
-                    <li key={item.checkin_id} className="px-4 py-3">
-                      <p className="text-sm font-medium text-zinc-200">
-                        {item.ticket_number || "-"}
-                      </p>
-                      <p className="mt-1 text-xs text-zinc-500">
-                        {item.owner_name || "Pemilik tidak tersedia"}
-                        {" · "}
-                        {formatCheckinTime(item.checked_in_at)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="px-4 py-6 text-center text-xs text-zinc-500">
-                  Belum ada check-in untuk event ini.
-                </p>
+              {event && (
+                <div className="mb-6 rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
+                  <p className="text-xs font-medium uppercase tracking-wide text-violet-400">
+                    Event terpilih
+                  </p>
+
+                  <h3 className="mt-2 text-lg font-semibold">
+                    {event.title}
+                  </h3>
+
+                  <p className="mt-2 text-sm text-zinc-400">
+                    {event.event_date
+                      ? new Date(event.event_date).toLocaleDateString(
+                          "id-ID",
+                          { dateStyle: "long" }
+                        )
+                      : "-"}
+                  </p>
+
+                  <p className="mt-1 text-sm text-zinc-500">
+                    {String(event.start_time || "").slice(0, 5)}
+                    {" - "}
+                    {String(event.end_time || "").slice(0, 5)}
+                  </p>
+                </div>
               )}
-            </div>
-          </aside>
-        </section>
+
+              {/* ERROR */}
+              {error && (
+                <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+                  <AlertCircle size={19} className="mt-0.5 shrink-0" />
+                  <p>{error}</p>
+                </div>
+              )}
+
+              {/* RESULT */}
+              {result && (
+                <div className="mb-5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-5">
+                  <div className="flex items-center gap-3 text-emerald-400">
+                    <CheckCircle2 size={24} />
+                    <h3 className="font-semibold">
+                      Check-in berhasil!
+                    </h3>
+                  </div>
+
+                  <div className="mt-4 space-y-2 text-sm text-zinc-300">
+                    <p>
+                      Pemilik tiket:{" "}
+                      <strong className="text-white">
+                        {ticket?.owner_name ||
+                          ticket?.user?.name ||
+                          ticket?.name ||
+                          "-"}
+                      </strong>
+                    </p>
+
+                    <p>
+                      Nomor tiket:{" "}
+                      <strong className="text-white">
+                        {ticket?.ticket_number || ticket?.code || "-"}
+                      </strong>
+                    </p>
+
+                    <p>
+                      Gate: <strong className="text-white">Main Gate</strong>
+                    </p>
+
+                    <p>
+                      Waktu check-in:{" "}
+                      <strong className="text-white">
+                        {formatDateTime(checkin?.checked_in_at)}
+                      </strong>
+                    </p>
+                  </div>
+
+                  <p className="mt-4 text-xs text-emerald-300">
+                    Tiket berhasil diverifikasi dan dicatat.
+                  </p>
+                </div>
+              )}
+
+              {/* CAMERA SCANNER */}
+              <div className="mb-6">
+                <div className="mb-3 flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                  <div>
+                    <h3 className="flex items-center gap-2 font-semibold">
+                      <Camera size={19} className="text-violet-400" />
+                      Scan dengan Kamera
+                    </h3>
+
+                    <p className="mt-1 text-xs text-zinc-500">
+                      Arahkan kamera ke QR Code pada tiket.
+                    </p>
+                  </div>
+
+                  {scannerActive && (
+                    <span className="inline-flex items-center gap-2 text-xs text-emerald-400">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+                      Kamera aktif
+                    </span>
+                  )}
+                </div>
+
+                {/* CAMERA BOX - SMALL */}
+                <div className="flex justify-center rounded-2xl border border-white/10 bg-black p-3 sm:p-5">
+                  <div className="relative w-full max-w-[320px] overflow-hidden rounded-xl bg-zinc-950">
+                    <div
+                      id="goldseat-qr-reader"
+                      ref={scannerRef}
+                      className="aspect-square w-full overflow-hidden"
+                    />
+
+                    {!scannerActive && !scannerLoading && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center px-5 text-center">
+                        <div className="mb-3 rounded-xl bg-violet-500/10 p-4 text-violet-400">
+                          <Camera size={30} />
+                        </div>
+
+                        <h4 className="text-sm font-semibold">
+                          Kamera belum aktif
+                        </h4>
+
+                        <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                          Tekan tombol mulai scan untuk mengaktifkan kamera.
+                        </p>
+                      </div>
+                    )}
+
+                    {scannerLoading && (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-zinc-950 text-xs text-zinc-400">
+                        <RefreshCw
+                          className="animate-spin text-violet-400"
+                          size={25}
+                        />
+                        Mengaktifkan kamera...
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {scannerError && (
+                  <div className="mt-3 flex items-start gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-300">
+                    <AlertCircle size={18} className="mt-0.5 shrink-0" />
+                    {scannerError}
+                  </div>
+                )}
+
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {!scannerActive ? (
+                    <button
+                      type="button"
+                      onClick={startCamera}
+                      disabled={!event || submitting || scannerLoading}
+                      className="flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-4 font-semibold transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
+                    >
+                      <Camera size={19} />
+                      {scannerLoading ? "Mengaktifkan..." : "Mulai Scan"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={stopCamera}
+                      disabled={submitting}
+                      className="flex items-center justify-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-5 py-4 font-semibold text-red-300 transition hover:bg-red-500/20"
+                    >
+                      <CameraOff size={19} />
+                      Hentikan Kamera
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={switchCamera}
+                    disabled={!scannerActive || submitting}
+                    className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-800 px-5 py-4 font-semibold transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <RotateCw size={18} />
+                    Ganti Kamera
+                  </button>
+                </div>
+              </div>
+
+              <div className="relative mb-6 flex items-center gap-3">
+                <div className="h-px flex-1 bg-white/10" />
+                <span className="text-xs font-medium uppercase tracking-wider text-zinc-500">
+                  Atau input manual
+                </span>
+                <div className="h-px flex-1 bg-white/10" />
+              </div>
+
+              {/* MANUAL INPUT */}
+              <form onSubmit={handleManualSubmit}>
+                <label
+                  htmlFor="qr-code"
+                  className="mb-2 flex items-center gap-2 text-sm font-medium text-zinc-300"
+                >
+                  <Keyboard size={17} />
+                  QR Code / Kode Tiket
+                </label>
+
+                <input
+                  id="qr-code"
+                  type="text"
+                  value={qrCode}
+                  onChange={(e) => setQrCode(e.target.value)}
+                  placeholder="Masukkan kode tiket..."
+                  autoComplete="off"
+                  disabled={!event || submitting}
+                  className="mb-5 w-full rounded-xl border border-white/10 bg-zinc-950 px-4 py-4 text-sm outline-none transition focus:border-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+                />
+
+                <div className="mb-6">
+                  <label className="mb-2 block text-sm font-medium text-zinc-300">
+                    Lokasi Gate
+                  </label>
+
+                  <div className="flex w-full items-center gap-3 rounded-xl border border-white/10 bg-zinc-950 px-4 py-3 text-sm text-zinc-300">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
+                    <span className="font-medium text-white">
+                      Main Gate
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={!event || submitting || !qrCode.trim()}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-4 font-semibold text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400"
+                >
+                  {submitting ? (
+                    <>
+                      <RefreshCw size={18} className="animate-spin" />
+                      Memproses...
+                    </>
+                  ) : (
+                    <>
+                      <TicketCheck size={19} />
+                      Konfirmasi Check-in
+                    </>
+                  )}
+                </button>
+              </form>
+            </section>
+
+            {/* RECENT CHECKINS */}
+            <section className="mt-8 overflow-hidden rounded-2xl border border-white/10 bg-zinc-900">
+              <div className="border-b border-white/10 p-5">
+                <h2 className="font-semibold">Check-in Terbaru</h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Lima aktivitas check-in terakhir.
+                </p>
+              </div>
+
+              {recentCheckins.length === 0 ? (
+                <div className="p-8 text-center text-sm text-zinc-500">
+                  Belum ada riwayat check-in.
+                </div>
+              ) : (
+                <div className="divide-y divide-white/5">
+                  {recentCheckins.map((item, index) => (
+                    <div
+                      key={item.checkin_id || index}
+                      className="flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-xl bg-emerald-500/10 p-3 text-emerald-400">
+                          <User size={19} />
+                        </div>
+
+                        <div>
+                          <p className="font-medium">
+                            {item.owner_name || "-"}
+                          </p>
+
+                          <p className="mt-1 text-xs text-zinc-500">
+                            {item.ticket_number || "-"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="sm:text-right">
+                        <p className="text-sm text-zinc-300">
+                          {item.event_name || "-"}
+                        </p>
+
+                        <p className="mt-1 text-xs text-zinc-500">
+                          {formatDateTime(item.checked_in_at)}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </div>
     </main>
   );

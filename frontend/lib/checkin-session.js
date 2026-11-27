@@ -1,35 +1,35 @@
-const SELECTED_EVENT_KEY = "smencore_checkin_event";
+
+const SELECTED_EVENT_KEY = "goldseat_selected_checkin_event";
 
 export function saveSelectedCheckinEvent(event) {
   if (typeof window === "undefined") return;
 
-  window.sessionStorage.setItem(
+  if (!event) {
+    localStorage.removeItem(SELECTED_EVENT_KEY);
+    return;
+  }
+
+  localStorage.setItem(
     SELECTED_EVENT_KEY,
     JSON.stringify(event)
   );
 }
 
-export function clearSelectedCheckinEvent() {
-  if (typeof window === "undefined") return;
-
-  window.sessionStorage.removeItem(SELECTED_EVENT_KEY);
-}
-
 export function getSelectedCheckinEvent() {
   if (typeof window === "undefined") return null;
 
-  const storedEvent = window.sessionStorage.getItem(SELECTED_EVENT_KEY);
-
-  if (!storedEvent) return null;
-
   try {
-    const event = JSON.parse(storedEvent);
+    const saved = localStorage.getItem(SELECTED_EVENT_KEY);
 
-    return event && event.id != null && event.title
-      ? event
-      : null;
+    return saved ? JSON.parse(saved) : null;
   } catch {
-    window.sessionStorage.removeItem(SELECTED_EVENT_KEY);
+    localStorage.removeItem(SELECTED_EVENT_KEY);
     return null;
   }
+}
+
+export function clearSelectedCheckinEvent() {
+  if (typeof window === "undefined") return;
+
+  localStorage.removeItem(SELECTED_EVENT_KEY);
 }

@@ -1,11 +1,16 @@
+
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
+  History,
+  RefreshCw,
   ChevronLeft,
   ChevronRight,
-  ClipboardList,
-  RefreshCw,
+  TicketCheck,
+  CalendarDays,
+  AlertCircle,
 } from "lucide-react";
 
 import {
@@ -13,249 +18,327 @@ import {
   fetchCheckinHistory,
 } from "../../../lib/checkin-api";
 
-function formatCheckinTime(value) {
+function formatDateTime(value) {
   if (!value) return "-";
 
-  const hasTimezone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
-  const date = new Date(hasTimezone ? value : `${value}Z`);
+  let dateValue = value;
 
-  if (Number.isNaN(date.getTime())) return "-";
+  if (
+    typeof dateValue === "string" &&
+    !dateValue.endsWith("Z") &&
+    !/[+-]\d{2}:\d{2}$/.test(dateValue)
+  ) {
+    dateValue += "Z";
+  }
+
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) return value;
 
   return new Intl.DateTimeFormat("id-ID", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone: "Asia/Jakarta",
   }).format(date);
 }
 
 export default function CheckinHistoryPage() {
+  const [history, setHistory] = useState([]);
   const [events, setEvents] = useState([]);
   const [eventFilter, setEventFilter] = useState("");
-  const [history, setHistory] = useState([]);
+  const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({
     page: 1,
-    per_page: 20,
+    per_page: 10,
     total: 0,
     pages: 0,
   });
-  const [page, setPage] = useState(1);
+
   const [loading, setLoading] = useState(true);
-  const [eventsError, setEventsError] = useState("");
   const [error, setError] = useState("");
-  const [refreshKey, setRefreshKey] = useState(0);
 
-  useEffect(() => {
-    let active = true;
+  const perPage = 10;
 
-    fetchAllEvents()
-      .then((result) => {
-        if (active) setEvents(result);
-      })
-      .catch((fetchError) => {
-        if (active) setEventsError(fetchError.message);
+  async function loadEvents() {
+  try {
+    const result = await fetchAllEvents();
+
+    console.log("Semua event dari backend:", result);
+
+    setEvents(result);
+  } catch (err) {
+    console.error("Gagal mengambil daftar event:", err);
+    setError(err.message || "Gagal mengambil daftar event.");
+  }
+}
+
+  async function loadHistory(nextPage = page, selectedEvent = eventFilter) {
+    try {
+      setLoading(true);
+      setError("");
+
+      const result = await fetchCheckinHistory({
+        page: nextPage,
+        perPage,
+        eventId: selectedEvent,
       });
 
-    return () => {
-      active = false;
-    };
+      setHistory(result.data);
+      setPagination(result.pagination);
+      setPage(nextPage);
+    } catch (err) {
+      setError(err.message || "Gagal memuat riwayat check-in.");
+      setHistory([]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadEvents();
+    loadHistory(1, "");
   }, []);
 
-  useEffect(() => {
-    let active = true;
-
-    fetchCheckinHistory({
-      eventId: eventFilter || undefined,
-      page,
-    })
-      .then((result) => {
-        if (!active) return;
-        setHistory(result.data);
-        setPagination(result.pagination);
-      })
-      .catch((fetchError) => {
-        if (active) setError(fetchError.message);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [eventFilter, page, refreshKey]);
-
-  function handleEventFilterChange(event) {
-    setLoading(true);
-    setError("");
-    setEventFilter(event.target.value);
+  function handleFilterChange(value) {
+    setEventFilter(value);
     setPage(1);
+    loadHistory(1, value);
   }
 
-  function refreshHistory() {
-    setLoading(true);
-    setError("");
-    setRefreshKey((key) => key + 1);
-  }
-
-  function goToPage(nextPage) {
-    setLoading(true);
-    setError("");
-    setPage(nextPage);
-  }
+  const totalPages = Number(pagination.pages || 0);
 
   return (
-    <main className="px-4 pb-10 pt-6 sm:px-6 md:px-8 md:pt-7">
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-violet-300">
-            Aktivitas akun Anda
-          </p>
-          <h2 className="mt-2 font-display text-2xl font-bold text-white sm:text-[28px]">
-            Riwayat Check-in
-          </h2>
-          <p className="mt-2 text-sm text-zinc-400">
-            Riwayat tiket yang telah Anda proses.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={refreshHistory}
-          className="inline-flex items-center gap-2 rounded-lg border border-zinc-800 px-3.5 py-2.5 text-sm text-zinc-300 transition hover:bg-zinc-900"
-        >
-          <RefreshCw size={15} />
-          Muat ulang
-        </button>
-      </div>
-
-      <section className="rounded-2xl border border-zinc-800 bg-zinc-950/60">
-        <div className="flex flex-col gap-3 border-b border-zinc-800 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+    <main className="min-h-screen bg-zinc-950 px-4 py-8 text-white sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
-            <h3 className="font-display text-base font-semibold text-white">
-              Aktivitas tiket
-            </h3>
-            <p className="mt-1 text-xs text-zinc-500">
-              {pagination.total.toLocaleString("id-ID")} catatan
+            <Link
+              href="/checkin-staff/dashboard"
+              className="mb-3 inline-block text-sm text-violet-400 hover:text-violet-300"
+            >
+              ← Kembali ke Dashboard
+            </Link>
+
+            <h1 className="flex items-center gap-3 text-3xl font-bold">
+              <History className="text-violet-400" />
+              Riwayat Check-in
+            </h1>
+
+            <p className="mt-2 text-sm text-zinc-400">
+              Daftar tiket yang sudah kamu periksa.
             </p>
           </div>
-          <label className="flex flex-col gap-1.5 text-xs text-zinc-400 sm:min-w-64">
-            Filter event
-            <select
-              value={eventFilter}
-              onChange={handleEventFilterChange}
-              disabled={Boolean(eventsError)}
-              className="rounded-lg border border-zinc-700 bg-[#0a0a0e] px-3 py-2.5 text-sm text-zinc-200 outline-none focus:border-violet-400 disabled:opacity-50"
-            >
-              <option value="">Semua event</option>
-              {events.map((event) => (
-                <option key={event.id} value={event.id}>
-                  {event.title}
-                </option>
-              ))}
-            </select>
-            {eventsError && (
-              <span role="status" className="text-[11px] text-amber-300">
-                Filter event tidak tersedia: {eventsError}
-              </span>
-            )}
-          </label>
+
+          <button
+            onClick={() => loadHistory(1, eventFilter)}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-zinc-900 px-4 py-3 text-sm hover:bg-zinc-800 disabled:opacity-50"
+          >
+            <RefreshCw
+              size={16}
+              className={loading ? "animate-spin" : ""}
+            />
+            Refresh
+          </button>
         </div>
+
+        <section className="mb-6 rounded-2xl border border-white/10 bg-zinc-900 p-5">
+          <label
+            htmlFor="event-filter"
+            className="mb-2 block text-sm font-medium text-zinc-300"
+          >
+            Filter berdasarkan event
+          </label>
+
+          <select
+            id="event-filter"
+            value={eventFilter}
+            onChange={(e) => handleFilterChange(e.target.value)}
+            className="w-full rounded-xl border border-white/10 bg-zinc-950 px-4 py-3 text-sm outline-none focus:border-violet-500 sm:max-w-md"
+          >
+            <option value="">Semua event</option>
+
+            {events.map((event) => (
+              <option key={event.id} value={event.id}>
+                {event.title || event.name || `Event ${event.id}`}
+              </option>
+            ))}
+          </select>
+        </section>
 
         {error && (
-          <div
-            role="alert"
-            className="m-4 rounded-xl border border-rose-900/60 bg-rose-950/40 px-4 py-3 text-sm text-rose-300"
-          >
-            Gagal memuat riwayat: {error}
+          <div className="mb-5 flex items-center gap-3 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-300">
+            <AlertCircle size={18} />
+            {error}
           </div>
         )}
 
-        {loading && (
-          <div className="px-5 py-12 text-center text-sm text-zinc-400">
-            Memuat riwayat check-in...
-          </div>
-        )}
+        <section className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-900">
+          <div className="flex flex-col justify-between gap-2 border-b border-white/10 p-5 sm:flex-row sm:items-center">
+            <div>
+              <h2 className="font-semibold">Data Check-in</h2>
+              <p className="mt-1 text-xs text-zinc-500">
+                Total {pagination.total || 0} data
+              </p>
+            </div>
 
-        {!loading && !error && history.length === 0 && (
-          <div className="px-5 py-12 text-center">
-            <ClipboardList className="mx-auto text-zinc-600" size={28} />
-            <p className="mt-3 font-medium text-zinc-200">
-              Belum ada riwayat check-in
-            </p>
-            <p className="mt-1 text-sm text-zinc-500">
-              Aktivitas yang Anda proses akan muncul di sini.
-            </p>
+            <span className="text-xs text-zinc-500">
+              Halaman {page} dari {Math.max(totalPages, 1)}
+            </span>
           </div>
-        )}
 
-        {!loading && !error && history.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-sm">
-              <thead className="bg-white/[0.02] text-[10px] uppercase tracking-widest text-zinc-500">
-                <tr>
-                  <th className="px-5 py-3 font-medium">Nomor tiket</th>
-                  <th className="px-5 py-3 font-medium">Pemilik</th>
-                  <th className="px-5 py-3 font-medium">Event</th>
-                  <th className="px-5 py-3 font-medium">Gate</th>
-                  <th className="px-5 py-3 font-medium">Waktu check-in</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800">
-                {history.map((item) => (
-                  <tr key={item.checkin_id} className="text-zinc-300">
-                    <td className="whitespace-nowrap px-5 py-4 font-mono text-xs text-white">
-                      {item.ticket_number || "-"}
-                    </td>
-                    <td className="px-5 py-4">
-                      {item.owner_name || "-"}
-                    </td>
-                    <td className="px-5 py-4">
-                      <span className="block font-medium text-zinc-200">
+          {loading ? (
+            <div className="p-12 text-center text-sm text-zinc-400">
+              Memuat riwayat check-in...
+            </div>
+          ) : history.length === 0 ? (
+            <div className="p-12 text-center">
+              <History
+                size={35}
+                className="mx-auto mb-3 text-zinc-600"
+              />
+
+              <p className="font-medium text-zinc-300">
+                Belum ada riwayat check-in
+              </p>
+
+              <p className="mt-1 text-sm text-zinc-500">
+                Data check-in akan muncul setelah tiket berhasil diperiksa.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="hidden overflow-x-auto md:block">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-zinc-950/70 text-xs uppercase text-zinc-500">
+                    <tr>
+                      <th className="px-5 py-4">No.</th>
+                      <th className="px-5 py-4">Pemilik Tiket</th>
+                      <th className="px-5 py-4">Nomor Tiket</th>
+                      <th className="px-5 py-4">Event</th>
+                      <th className="px-5 py-4">Gate</th>
+                      <th className="px-5 py-4">Waktu Check-in</th>
+                    </tr>
+                  </thead>
+
+                  <tbody className="divide-y divide-white/5">
+                    {history.map((item, index) => (
+                      <tr
+                        key={item.checkin_id || index}
+                        className="hover:bg-white/[0.02]"
+                      >
+                        <td className="px-5 py-4 text-zinc-500">
+                          {(page - 1) * perPage + index + 1}
+                        </td>
+
+                        <td className="px-5 py-4 font-medium text-white">
+                          {item.owner_name || "-"}
+                        </td>
+
+                        <td className="px-5 py-4 text-zinc-300">
+                          {item.ticket_number || "-"}
+                        </td>
+
+                        <td className="px-5 py-4 text-zinc-300">
+                          {item.event_name || "-"}
+                        </td>
+
+                        <td className="px-5 py-4 text-zinc-300">
+                          {item.gate || "-"}
+                        </td>
+
+                        <td className="px-5 py-4 text-zinc-400">
+                          {formatDateTime(item.checked_in_at)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="divide-y divide-white/5 md:hidden">
+                {history.map((item, index) => (
+                  <article
+                    key={item.checkin_id || index}
+                    className="p-5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-xl bg-emerald-500/10 p-3 text-emerald-400">
+                          <TicketCheck size={20} />
+                        </div>
+
+                        <div>
+                          <p className="font-medium">
+                            {item.owner_name || "-"}
+                          </p>
+
+                          <p className="mt-1 text-xs text-zinc-500">
+                            {item.ticket_number || "-"}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="text-xs text-zinc-500">
+                        #{(page - 1) * perPage + index + 1}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 space-y-2 text-sm">
+                      <p className="flex items-center gap-2 text-zinc-400">
+                        <CalendarDays size={15} />
                         {item.event_name || "-"}
-                      </span>
-                      <span className="mt-1 block font-mono text-[10px] text-zinc-500">
-                        Event #{item.event_id}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4">{item.gate || "-"}</td>
-                    <td className="whitespace-nowrap px-5 py-4 text-xs text-zinc-400">
-                      {formatCheckinTime(item.checked_in_at)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                      </p>
 
-        {!loading && !error && pagination.pages > 0 && (
-          <div className="flex flex-col gap-3 border-t border-zinc-800 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                      <p className="text-zinc-500">
+                        Gate: {item.gate || "-"}
+                      </p>
+
+                      <p className="text-xs text-zinc-500">
+                        {formatDateTime(item.checked_in_at)}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="flex items-center justify-between border-t border-white/10 p-4">
             <p className="text-xs text-zinc-500">
-              Halaman {page} dari {pagination.pages}
+              Menampilkan {history.length} dari {pagination.total || 0} data
             </p>
+
             <div className="flex items-center gap-2">
               <button
-                type="button"
-                onClick={() => goToPage(Math.max(1, page - 1))}
-                disabled={page <= 1}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 px-3 py-2 text-xs text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
+                onClick={() => loadHistory(page - 1, eventFilter)}
+                disabled={loading || page <= 1}
+                className="rounded-lg border border-white/10 p-2 text-zinc-300 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-30"
+                aria-label="Halaman sebelumnya"
               >
-                <ChevronLeft size={15} />
-                Sebelumnya
+                <ChevronLeft size={18} />
               </button>
+
+              <span className="min-w-8 text-center text-sm text-zinc-300">
+                {page}
+              </span>
+
               <button
-                type="button"
-                onClick={() =>
-                  goToPage(Math.min(pagination.pages, page + 1))
+                onClick={() => loadHistory(page + 1, eventFilter)}
+                disabled={
+                  loading ||
+                  totalPages === 0 ||
+                  page >= totalPages
                 }
-                disabled={page >= pagination.pages}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 px-3 py-2 text-xs text-zinc-300 transition hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
+                className="rounded-lg border border-white/10 p-2 text-zinc-300 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-30"
+                aria-label="Halaman berikutnya"
               >
-                Berikutnya
-                <ChevronRight size={15} />
+                <ChevronRight size={18} />
               </button>
             </div>
           </div>
-        )}
-      </section>
+        </section>
+      </div>
     </main>
   );
 }
