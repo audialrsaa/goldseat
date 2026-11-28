@@ -1,0 +1,279 @@
+// src/app/booking/checkout/[id].tsx
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  ScrollView,
+  ActivityIndicator,
+  Image,
+  Platform,
+} from "react-native";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { COLORS } from "../../../constants/booking-colors";
+import { formatRupiah, formatEventDate } from "../../../lib/format";
+import { useCountdown, formatCountdown } from "../../../hooks/use-countdown";
+import {
+  getOrderSummary,
+  cancelOrder,
+  parseExpiredAt,
+  type OrderSummary,
+} from "../../../lib/orderService";
+
+export default function CheckoutScreen() {
+  const { id } = useLocalSearchParams<{ id?: string | string[] }>();
+  const orderId = Number(Array.isArray(id) ? id[0] : id);
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+
+  const [summary, setSummary] = useState<OrderSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const expiredHandled = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await getOrderSummary(orderId);
+        if (cancelled) return;
+
+        if (data.order.status === "paid") {
+          router.replace(`/booking/confirmed/${orderId}` as Href);
+        } else if (data.order.status !== "pending") {
+          router.replace(`/booking/not-confirmed/${orderId}` as Href);
+        } else {
+          setSummary(data);
+        }
+      } catch (e: any) {
+        if (!cancelled) setError(e.message ?? "Gagal memuat pesanan");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId]);
+
+  const target = useMemo(
+    () => parseExpiredAt(summary?.order.expired_at ?? null),
+    [summary]
+  );
+  const secondsLeft = useCountdown(target);
+
+  useEffect(() => {
+    if (secondsLeft === 0 && !expiredHandled.current) {
+      expiredHandled.current = true;
+      cancelOrder(orderId)
+        .catch(() => {})
+        .finally(() => router.replace(`/booking/not-confirmed/${orderId}` as Href));
+    }
+  }, [secondsLeft]);
+
+  if (error) {
+    return (
+      <View style={[styles.screen, styles.center]}>
+        <Text style={styles.errorText}>{error}</Text>
+        <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16 }}>
+          <Text style={styles.linkText}>Kembali</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (!summary) {
+    return (
+      <View style={[styles.screen, styles.center]}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+      </View>
+    );
+  }
+
+  const { order, event, lines } = summary;
+  const isExpiring = secondsLeft !== null && secondsLeft < 60;
+
+  return (
+    <View style={styles.screen}>
+      <View style={[styles.header, { paddingTop: Platform.OS === "ios" ? 54 : 42 }]}>
+        <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
+          <Ionicons name="chevron-back" size={20} color={COLORS.textMain} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Checkout</Text>
+        <View style={{ width: 38 }} />
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 150 }}
+      >
+        <View style={styles.content}>
+          {/* Timer */}
+          {secondsLeft !== null && (
+            <View style={[styles.timerBadge, isExpiring && styles.timerBadgeWarning]}>
+              <Ionicons name="time-outline" size={15} color={COLORS.primaryDark} />
+              <Text style={styles.timerText}>
+                Selesaikan pembayaran dalam{" "}
+                <Text style={styles.timerHighlight}>{formatCountdown(secondsLeft)}</Text>
+              </Text>
+            </View>
+          )}
+
+          {/* Event */}
+          {event && (
+            <View style={styles.card}>
+              {event.poster && (
+                <Image source={{ uri: event.poster }} style={styles.poster} />
+              )}
+              <Text style={styles.eventTitle}>{event.title}</Text>
+              <View style={styles.metaRow}>
+                <Ionicons name="calendar-outline" size={14} color={COLORS.primaryDark} />
+                <Text style={styles.metaText}>
+                  {formatEventDate(event.event_date, event.start_time)}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* Rincian harga */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Rincian Harga</Text>
+
+            {lines.map(({ item, categoryName }) => (
+              <View key={item.id} style={styles.priceRow}>
+                <Text style={styles.priceLabel}>
+                  {categoryName} ({item.qty}x)
+                </Text>
+                <Text style={styles.priceVal}>{formatRupiah(item.subtotal)}</Text>
+              </View>
+            ))}
+
+            {order.discount_amount > 0 && (
+              <View style={styles.priceRow}>
+                <Text style={styles.priceLabel}>Diskon</Text>
+                <Text style={styles.priceVal}>
+                  - {formatRupiah(order.discount_amount)}
+                </Text>
+              </View>
+            )}
+
+            <View style={styles.divider} />
+
+            <View style={styles.priceRow}>
+              <Text style={styles.totalLabel}>Total</Text>
+              <Text style={styles.totalVal}>{formatRupiah(order.total)}</Text>
+            </View>
+          </View>
+
+          <Text style={styles.orderNumber}>No. Pesanan {order.order_number}</Text>
+        </View>
+      </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
+        <TouchableOpacity
+          style={styles.payBtn}
+          activeOpacity={0.88}
+          onPress={() => router.push(`/booking/payment/${orderId}` as Href)}
+        >
+          <LinearGradient
+            colors={[COLORS.primaryDark, COLORS.primary]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.payGradient}
+          >
+            <Text style={styles.payBtnText}>Bayar Sekarang</Text>
+            <Ionicons name="lock-closed" size={16} color={COLORS.white} />
+          </LinearGradient>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: COLORS.bg },
+  center: { alignItems: "center", justifyContent: "center" },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+  },
+  iconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: COLORS.cardBg,
+    alignItems: "center",
+    justifyContent: "center",
+    elevation: 3,
+  },
+  headerTitle: { fontSize: 16, fontWeight: "800", color: COLORS.textMain },
+  content: { paddingHorizontal: 20, paddingTop: 10 },
+  timerBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: COLORS.inputBg,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 16,
+  },
+  timerBadgeWarning: { backgroundColor: COLORS.warningBg },
+  timerText: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
+  timerHighlight: { fontWeight: "800", color: COLORS.primaryDark },
+  card: {
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 10,
+  },
+  poster: { width: "100%", height: 140, borderRadius: 14 },
+  eventTitle: { fontSize: 15, fontWeight: "800", color: COLORS.textMain },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  metaText: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
+  cardTitle: { fontSize: 14, fontWeight: "800", color: COLORS.textMain },
+  priceRow: { flexDirection: "row", justifyContent: "space-between" },
+  priceLabel: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
+  priceVal: { fontSize: 12, fontWeight: "700", color: COLORS.textMain },
+  divider: { height: 1, backgroundColor: COLORS.border },
+  totalLabel: { fontSize: 14, fontWeight: "800", color: COLORS.textMain },
+  totalVal: { fontSize: 16, fontWeight: "800", color: COLORS.primaryDark },
+  orderNumber: {
+    textAlign: "center",
+    fontSize: 11,
+    color: COLORS.textLight,
+    marginTop: 4,
+  },
+  errorText: { color: COLORS.textMain, fontSize: 14 },
+  linkText: { color: COLORS.primaryDark, fontWeight: "700" },
+  footer: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: COLORS.cardBg,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    elevation: 12,
+  },
+  payBtn: { borderRadius: 16, overflow: "hidden" },
+  payGradient: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 16,
+  },
+  payBtnText: { color: COLORS.white, fontSize: 15, fontWeight: "800" },
+});

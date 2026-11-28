@@ -8,8 +8,12 @@ export const ENDPOINTS = {
 
   events: `${API_URL}/api/events/`,
   eventCategories: `${API_URL}/api/admin/event-categories/`,
-  artists: `${API_URL}/api/artists/`, 
-  
+  artists: `${API_URL}/api/artists/`,
+  ticketCategories: `${API_URL}/api/ticket-categories/`,
+
+  orders: `${API_URL}/api/orders`,
   myOrders: `${API_URL}/api/orders/my`,
+  orderItems: `${API_URL}/api/order-items/`,
+  payments: `${API_URL}/api/payments`,
   tickets: `${API_URL}/api/tickets/`,
 };

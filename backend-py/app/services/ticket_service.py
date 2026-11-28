@@ -2,6 +2,7 @@ import secrets
 
 from app.extensions import db
 from app.models.ticket import Ticket
+from app.models.ticket_category import TicketCategory
 
 
 # =========================================================
@@ -43,6 +44,7 @@ def generate_qr_token():
 
 def create_ticket_from_order_item(
     order_item,
+    owner_user_id=None,
     owner_name=None,
     seat_id=None
 ):
@@ -56,6 +58,8 @@ def create_ticket_from_order_item(
         ticket_number=generate_ticket_number(),
 
         qr_code=generate_qr_token(),
+
+        owner_user_id=owner_user_id,
 
         owner_name=owner_name,
 
@@ -115,6 +119,32 @@ def generate_tickets_for_order(
             )
 
         # -------------------------------------------------
+        # TAMBAH SOLD (LOCK BARIS KATEGORI)
+        # Dipanggil dari webhook saat pembayaran sukses,
+        # commit dilakukan oleh pemanggil.
+        # -------------------------------------------------
+
+        ticket_category = (
+            TicketCategory.query
+            .filter_by(
+                id=order_item.ticket_category_id
+            )
+            .with_for_update()
+            .first()
+        )
+
+        if not ticket_category:
+
+            raise ValueError(
+                "Ticket category tidak ditemukan"
+            )
+
+        ticket_category.sold = (
+            (ticket_category.sold or 0)
+            + order_item.qty
+        )
+
+        # -------------------------------------------------
         # BUAT TICKET SESUAI QTY
         # -------------------------------------------------
 
@@ -125,6 +155,8 @@ def generate_tickets_for_order(
             ticket = create_ticket_from_order_item(
 
                 order_item=order_item,
+
+                owner_user_id=order.user_id,
 
                 owner_name=owner_name,
 
