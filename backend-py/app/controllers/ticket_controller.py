@@ -12,6 +12,10 @@ from app.models.event import Event
 
 from app.utils.auth import get_current_user_id
 from app.utils.event_time import is_event_ongoing, jakarta_now
+from app.services.notification_service import (
+    notify_single_ticket_issued,
+    safe_notify,
+)
 
 
 # =========================================================
@@ -223,6 +227,8 @@ def create_ticket():
 
     db.session.add(ticket)
     db.session.commit()
+
+    safe_notify(notify_single_ticket_issued, ticket, order=order)
 
     return jsonify({
         "status": "success",

@@ -12,7 +12,33 @@ from app.models.venue import Venue
 from app.models.event_category import EventCategory
 
 from app.services.storage_service import upload_image
+from app.services.notification_service import (
+    get_event_ticket_owner_ids,
+    notify_event_cancelled,
+    notify_event_updated,
+    notify_new_event,
+    safe_notify,
+)
 from app.utils.event_time import get_ongoing_events
+
+
+def _event_snapshot(event):
+    return {
+        "artist_id": int(event.artist_id) if event.artist_id is not None else None,
+        "venue_id": int(event.venue_id) if event.venue_id is not None else None,
+        "category_id": int(event.category_id) if event.category_id is not None else None,
+        "title": event.title,
+        "description": event.description,
+        "rules": event.rules,
+        "faq": event.faq,
+        "poster": event.poster,
+        "banner": event.banner,
+        "event_date": event.event_date.isoformat() if event.event_date else None,
+        "start_time": event.start_time.strftime("%H:%M:%S") if event.start_time else None,
+        "end_time": event.end_time.strftime("%H:%M:%S") if event.end_time else None,
+        "min_age": int(event.min_age) if event.min_age is not None else None,
+        "terms_url": event.terms_url,
+    }
 
 
 # =========================================================
@@ -376,6 +402,9 @@ def create_event():
     db.session.add(event)
     db.session.commit()
 
+    if event.publish_status == "published":
+        safe_notify(notify_new_event, event)
+
     # =====================================================
     # RESPONSE
     # =====================================================
@@ -403,6 +432,9 @@ def update_event(id):
             "status": "error",
             "message": "Event tidak ditemukan"
         }), 404
+
+    previous_status = event.publish_status
+    before_snapshot = _event_snapshot(event)
 
     form = request.form
 
@@ -667,6 +699,32 @@ def update_event(id):
 
     db.session.commit()
 
+    after_snapshot = _event_snapshot(event)
+    changed_fields = [
+        key for key, old_val in before_snapshot.items()
+        if old_val != after_snapshot.get(key)
+    ]
+
+    if previous_status != "published" and event.publish_status == "published":
+        safe_notify(notify_new_event, event)
+    elif previous_status == "published" and event.publish_status == "unpublished":
+        safe_notify(
+            notify_event_cancelled,
+            event.id,
+            event.title,
+            event.event_date,
+        )
+    elif (
+        previous_status == "published"
+        and event.publish_status == "published"
+        and changed_fields
+    ):
+        safe_notify(
+            notify_event_updated,
+            event,
+            changed_fields=changed_fields,
+        )
+
     return jsonify({
         "status": "success",
         "message": "Event berhasil diupdate",
@@ -710,9 +768,21 @@ def publish_event(id):
             )
         }), 400
 
+    previous_status = event.publish_status
+
     try:
         event.publish_status = publish_status
         db.session.commit()
+
+        if previous_status != "published" and publish_status == "published":
+            safe_notify(notify_new_event, event)
+        elif previous_status == "published" and publish_status == "unpublished":
+            safe_notify(
+                notify_event_cancelled,
+                event.id,
+                event.title,
+                event.event_date,
+            )
 
         return jsonify({
             "status": "success",
@@ -746,8 +816,29 @@ def delete_event(id):
             "message": "Event tidak ditemukan"
         }), 404
 
+    should_notify_cancelled = event.publish_status == "published"
+    event_id = event.id
+    event_title = event.title
+    event_date = event.event_date
+    owner_ids = []
+
+    if should_notify_cancelled:
+        try:
+            owner_ids = get_event_ticket_owner_ids(event.id)
+        except Exception:
+            owner_ids = []
+
     db.session.delete(event)
     db.session.commit()
+
+    if should_notify_cancelled and owner_ids:
+        safe_notify(
+            notify_event_cancelled,
+            event_id,
+            event_title,
+            event_date,
+            owner_ids=owner_ids,
+        )
 
     return jsonify({
         "status": "success",

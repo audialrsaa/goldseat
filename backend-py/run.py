@@ -28,6 +28,7 @@ from app.routes.user import user_bp
 from app.routes.event_category import event_category_bp
 from app.routes.banner import banner_bp
 from app.routes.profile import profile_bp  # 👈 IMPORT PROFILE DI SINI
+from app.routes.notification import notification_bp
 
 
 # =========================================================
@@ -132,6 +133,23 @@ app.register_blueprint(
     url_prefix="/api/admin/banners",
 )
 app.register_blueprint(profile_bp, url_prefix="/api/profile")  # 👈 DAFTARKAN DI SINI
+app.register_blueprint(notification_bp, url_prefix="/api/notifications")
+
+
+# =========================================================
+# CLI COMMANDS
+# =========================================================
+
+@app.cli.command("send-event-reminders")
+def send_event_reminders_command():
+    """Kirim pengingat event mendatang (aman untuk cron / Task Scheduler)."""
+    from app.services.notification_service import send_upcoming_event_reminders
+
+    summary = send_upcoming_event_reminders(hours_before=24)
+    print(
+        f"Event reminders checked={summary['events_checked']}, "
+        f"created={summary['notifications_created']}"
+    )
 
 
 # =========================================================

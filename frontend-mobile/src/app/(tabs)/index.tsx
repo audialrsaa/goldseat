@@ -9,7 +9,14 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter, useFocusEffect, type Href } from "expo-router";
 
 import { fetchCategories, fetchEvents } from "../../lib/eventService";
-import { fetchMyNotifications } from "../../lib/notificationService";
+import {
+  fetchNotificationsPage,
+  formatNotificationTime,
+  markNotificationAsRead,
+  resolveMobileNotificationHref,
+  subscribeUnreadCount,
+  type BackendNotification,
+} from "../../lib/notificationService";
 import { fetchMyProfile } from "../../lib/userService"; // 👈 Tambahan Import
 
 const COLORS = {
@@ -57,10 +64,15 @@ export default function HomeScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [showNotif, setShowNotif] = useState(false);
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<BackendNotification[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   
   // 👈 State untuk data user
   const [userData, setUserData] = useState<{ avatarUrl: string | null } | null>(null);
+
+  useEffect(() => {
+    return subscribeUnreadCount(setUnreadCount);
+  }, []);
 
   // 👈 Gunakan useFocusEffect agar avatar terupdate saat pindah tab
   useFocusEffect(
@@ -70,10 +82,14 @@ export default function HomeScreen() {
       const loadData = async () => {
         setIsLoading(true);
         // Tambahkan fetchMyProfile ke dalam Promise.all
-        const [fetchedCategories, fetchedEvents, fetchedNotifs, fetchedProfile] = await Promise.all([
+        const [fetchedCategories, fetchedEvents, fetchedNotifPage, fetchedProfile] = await Promise.all([
           fetchCategories(), 
           fetchEvents(), 
-          fetchMyNotifications(),
+          fetchNotificationsPage({ page: 1, perPage: 10 }).catch(() => ({
+            notifications: [],
+            unreadCount: 0,
+            pagination: { page: 1, per_page: 10, total: 0, total_pages: 0 },
+          })),
           fetchMyProfile() 
         ]);
 
@@ -81,7 +97,8 @@ export default function HomeScreen() {
 
         setCategories(fetchedCategories); 
         setEvents(fetchedEvents); 
-        setNotifications(fetchedNotifs); 
+        setNotifications(fetchedNotifPage.notifications);
+        setUnreadCount(fetchedNotifPage.unreadCount);
         
         // 👈 Set data user dari backend
         if (fetchedProfile) {
@@ -150,7 +167,7 @@ export default function HomeScreen() {
             <View style={styles.headerRight}>
               <AnimatedPressable style={styles.iconButton} scaleTo={0.88} onPress={() => setShowNotif(true)}>
                 <Ionicons name="notifications-outline" size={22} color={COLORS.textMain} />
-                <View style={styles.notifBadge} />
+                {unreadCount > 0 && <View style={styles.notifBadge} />}
               </AnimatedPressable>
               
               {/* 👈 Bagian Avatar yang sudah diupdate */}
@@ -306,19 +323,68 @@ export default function HomeScreen() {
                 <Text style={{ textAlign: "center", color: COLORS.textMuted, paddingVertical: 20 }}>Belum ada notifikasi.</Text>
               ) : (
                 notifications.map((notif, idx) => (
-                  <View key={notif.id} style={[styles.notifItem, idx === notifications.length - 1 && { borderBottomWidth: 0 }]}>
+                  <TouchableOpacity
+                    key={notif.id}
+                    activeOpacity={0.75}
+                    onPress={async () => {
+                      if (!notif.is_read) {
+                        try {
+                          const res = await markNotificationAsRead(notif.id);
+                          setNotifications((prev) =>
+                            prev.map((n) =>
+                              n.id === notif.id ? { ...n, is_read: true } : n
+                            )
+                          );
+                          setUnreadCount(res.unreadCount);
+                        } catch {}
+                      }
+                      const href = resolveMobileNotificationHref(notif);
+                      setShowNotif(false);
+                      if (href) {
+                        router.push(href);
+                      } else {
+                        router.push("/(tabs)/notification" as Href);
+                      }
+                    }}
+                    style={[styles.notifItem, idx === notifications.length - 1 && { borderBottomWidth: 0 }]}
+                  >
                     <View style={styles.notifIconWrap}>
-                      <Ionicons name={notif.type === "payment" ? "card" : notif.type === "ticket" ? "ticket" : "notifications"} size={18} color={COLORS.primary} />
+                      <Ionicons
+                        name={
+                          notif.type === "payment_success"
+                            ? "card"
+                            : notif.type === "ticket_issued"
+                            ? "ticket"
+                            : notif.type === "new_event"
+                            ? "sparkles"
+                            : "notifications"
+                        }
+                        size={18}
+                        color={notif.is_read ? COLORS.textMuted : COLORS.primary}
+                      />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.notifTitle}>{notif.title}</Text>
                       <Text style={styles.notifMsg}>{notif.message}</Text>
-                      <Text style={styles.notifTime}>{notif.time}</Text>
+                      <Text style={styles.notifTime}>
+                        {formatNotificationTime(notif.created_at)}
+                      </Text>
                     </View>
-                  </View>
+                  </TouchableOpacity>
                 ))
               )}
             </ScrollView>
+            <TouchableOpacity
+              onPress={() => {
+                setShowNotif(false);
+                router.push("/(tabs)/notification" as Href);
+              }}
+              style={{ marginTop: 12, alignItems: "center", paddingVertical: 8 }}
+            >
+              <Text style={{ color: COLORS.primaryDark, fontWeight: "700", fontSize: 13 }}>
+                Lihat Semua Notifikasi
+              </Text>
+            </TouchableOpacity>
           </Pressable>
         </Pressable>
       </Modal>
@@ -390,7 +456,7 @@ const styles = StyleSheet.create({
   sheetHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 },
   sheetTitle: { fontSize: 17, fontWeight: "700", color: COLORS.textMain },
   notifItem: { flexDirection: "row", alignItems: "flex-start", paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.border, gap: 12 },
-  notifIconWrap: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.iconBg, alignItems: "center", justifyContent: "center" },
+  notifIconWrap: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.inputBg, alignItems: "center", justifyContent: "center" },
   notifTitle: { fontSize: 14, fontWeight: "700", color: COLORS.textMain, marginBottom: 2 },
   notifMsg: { fontSize: 12, color: COLORS.textMuted, marginBottom: 4, lineHeight: 18 },
   notifTime: { fontSize: 10, color: COLORS.textLight, fontWeight: "500" },

@@ -44,14 +44,21 @@ def generate_qr_token():
 def create_ticket_from_order_item(
     order_item,
     owner_name=None,
-    seat_id=None
+    seat_id=None,
+    owner_user_id=None
 ):
+    resolved_owner_user_id = owner_user_id
+
+    if resolved_owner_user_id is None and getattr(order_item, "order", None):
+        resolved_owner_user_id = order_item.order.user_id
 
     ticket = Ticket(
 
         order_item_id=order_item.id,
 
         seat_id=seat_id,
+
+        owner_user_id=resolved_owner_user_id,
 
         ticket_number=generate_ticket_number(),
 
@@ -128,7 +135,9 @@ def generate_tickets_for_order(
 
                 owner_name=owner_name,
 
-                seat_id=None
+                seat_id=None,
+
+                owner_user_id=order.user_id
             )
 
             tickets.append(

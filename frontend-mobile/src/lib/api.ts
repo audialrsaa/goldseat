@@ -16,4 +16,12 @@ export const ENDPOINTS = {
   orderItems: `${API_URL}/api/order-items/`,
   payments: `${API_URL}/api/payments`,
   tickets: `${API_URL}/api/tickets/`,
+
+  notifications: `${API_URL}/api/notifications`,
+  notificationUnreadCount: `${API_URL}/api/notifications/unread-count`,
+  notificationRead: (id: number | string) =>
+    `${API_URL}/api/notifications/${id}/read`,
+  notificationReadAll: `${API_URL}/api/notifications/read-all`,
+  notificationDelete: (id: number | string) =>
+    `${API_URL}/api/notifications/${id}`,
 };

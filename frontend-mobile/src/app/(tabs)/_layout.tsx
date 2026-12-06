@@ -1,8 +1,13 @@
 // src/app/(tabs)/_layout.tsx
+import { useEffect, useState } from "react";
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { View, StyleSheet, Platform } from "react-native";
+import { AppState, View, StyleSheet, Platform } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import {
+  fetchUnreadNotificationCount,
+  subscribeUnreadCount,
+} from "../../lib/notificationService";
 
 const COLORS = {
   primary: "#F191AC",
@@ -12,6 +17,27 @@ const COLORS = {
 };
 
 export default function TabsLayout() {
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    const unsubscribe = subscribeUnreadCount(setUnreadCount);
+    fetchUnreadNotificationCount().catch(() => {});
+
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        fetchUnreadNotificationCount().catch(() => {});
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      subscription.remove();
+    };
+  }, []);
+
+  const badgeValue =
+    unreadCount > 0 ? (unreadCount > 99 ? "99+" : unreadCount) : undefined;
+
   return (
     <Tabs
       screenOptions={{
@@ -76,6 +102,13 @@ export default function TabsLayout() {
         name="notification"
         options={{
           title: "Notification",
+          tabBarBadge: badgeValue,
+          tabBarBadgeStyle: {
+            backgroundColor: COLORS.primary,
+            color: COLORS.white,
+            fontSize: 10,
+            fontWeight: "700",
+          },
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons name={focused ? "notifications" : "notifications-outline"} size={size} color={color} />
           ),

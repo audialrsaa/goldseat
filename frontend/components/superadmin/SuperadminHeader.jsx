@@ -1,10 +1,11 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Bell, LogOut, Menu } from "lucide-react";
+import { LogOut, Menu } from "lucide-react";
 import Swal from "sweetalert2";
 
 import { useAuth } from "../../lib/auth-context";
+import NotificationBell from "../notifications/NotificationBell";
 
 const PAGE_TITLES = {
   "/superadmin/dashboard": "Dashboard",
@@ -81,7 +82,7 @@ export default function SuperadminHeader({ onMenuClick }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        <Bell size={18} aria-label="Notifikasi" className="text-zinc-400" />
+        <NotificationBell notificationsHref="/superadmin/notifications" />
         <div className="hidden max-w-48 truncate text-sm text-zinc-300 sm:block">
           {displayName}
         </div>

@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "../../../lib/auth-context";
+import NotificationBell from "../../../components/notifications/NotificationBell";
 import {
   LayoutDashboard,
   CreditCard,
@@ -95,6 +96,7 @@ export default function CashierDashboardPage() {
               Cashier / Dashboard
             </div>
           </div>
+          <NotificationBell notificationsHref="/cashier/notifications" />
         </header>
 
         <main className="flex-1 overflow-y-auto px-6 pb-10 pt-7 md:px-8">

@@ -32,6 +32,12 @@ from app.services.ticket_service import (
     generate_tickets_for_order
 )
 
+from app.services.notification_service import (
+    notify_payment_success,
+    notify_tickets_issued,
+    safe_notify,
+)
+
 
 # =========================================================
 # HELPER: GET CURRENT USER
@@ -627,12 +633,17 @@ def payment_notification():
         )
     )
 
+    previous_order_status = order.status
+    became_paid = False
+    generated_tickets = []
+
     try:
         if payment_success:
             if payment.status != "success":
                 payment.status = "success"
                 payment.paid_at = datetime.utcnow()
                 order.status = "paid"
+                became_paid = previous_order_status != "paid"
 
                 existing_ticket = (
                     Ticket.query
@@ -654,7 +665,7 @@ def payment_notification():
                             or getattr(order.user, "name", None)
                         )
 
-                    generate_tickets_for_order(
+                    generated_tickets = generate_tickets_for_order(
                         order=order,
                         owner_name=owner_name
                     )
@@ -690,6 +701,13 @@ def payment_notification():
             "status": "error",
             "message": "Gagal memproses notification payment"
         }), 500
+
+    if payment_success:
+        if became_paid:
+            safe_notify(notify_payment_success, order, payment)
+
+        if generated_tickets:
+            safe_notify(notify_tickets_issued, order, generated_tickets)
 
     return jsonify({
         "status": "success",

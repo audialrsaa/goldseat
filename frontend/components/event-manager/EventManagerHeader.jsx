@@ -5,6 +5,7 @@ import { LogOut, Menu } from "lucide-react";
 import Swal from "sweetalert2";
 
 import { useAuth } from "../../lib/auth-context";
+import NotificationBell from "../notifications/NotificationBell";
 
 const PAGE_TITLES = {
   "/event-manager/dashboard": "Dashboard",
@@ -79,6 +80,7 @@ export default function EventManagerHeader({ onMenuClick }) {
       </div>
 
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <NotificationBell notificationsHref="/event-manager/notifications" />
         <div className="hidden max-w-48 truncate text-sm text-zinc-300 sm:block">
           {displayName}
         </div>
