@@ -13,6 +13,8 @@ const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000/api";
 const REFUNDS_ENDPOINT = `${API_BASE_URL.replace(/\/$/, "")}/refunds`;
 const ORDERS_ENDPOINT = `${API_BASE_URL.replace(/\/$/, "")}/orders`;
+const PAYMENTS_ENDPOINT = `${API_BASE_URL.replace(/\/$/, "")}/payments`;
+const RECONCILIATION_ENDPOINT = `${PAYMENTS_ENDPOINT}/reconciliation-events`;
 
 async function apiFetch(url, options = {}) {
   const token = getToken();
@@ -40,10 +42,42 @@ async function apiFetch(url, options = {}) {
   return payload;
 }
 
-function extractArray(response) {
+function extractArray(response, label) {
   if (Array.isArray(response)) return response;
   if (Array.isArray(response?.data)) return response.data;
-  return [];
+  throw new Error(`Format data ${label} dari server tidak sesuai.`);
+}
+
+async function fetchAllPayments() {
+  const perPage = 100;
+  const firstResponse = await apiFetch(
+    `${PAYMENTS_ENDPOINT}?page=1&per_page=${perPage}`,
+    { method: "GET" }
+  );
+  const firstPayments = firstResponse?.data?.payments;
+  const totalPages = Number(firstResponse?.data?.pagination?.total_pages);
+
+  if (!Array.isArray(firstPayments) || !Number.isInteger(totalPages) || totalPages < 0) {
+    throw new Error("Format daftar pembayaran dari server tidak sesuai.");
+  }
+
+  const payments = [...firstPayments];
+  for (let page = 2; page <= totalPages; page += 1) {
+    const response = await apiFetch(
+      `${PAYMENTS_ENDPOINT}?page=${page}&per_page=${perPage}`,
+      { method: "GET" }
+    );
+    const pagePayments = response?.data?.payments;
+    const responsePage = Number(response?.data?.pagination?.page);
+
+    if (!Array.isArray(pagePayments) || responsePage !== page) {
+      throw new Error(`Data pembayaran halaman ${page} tidak dapat diverifikasi.`);
+    }
+
+    payments.push(...pagePayments);
+  }
+
+  return payments;
 }
 
 // ============================================================
@@ -52,12 +86,11 @@ function extractArray(response) {
 
 const STATUS_META = {
   requested: { label: "Diajukan", dot: "bg-amber-400", pill: "bg-amber-500/15 text-amber-400" },
-  approved: { label: "Disetujui", dot: "bg-emerald-400", pill: "bg-emerald-500/15 text-emerald-400" },
   rejected: { label: "Ditolak", dot: "bg-red-400", pill: "bg-red-500/15 text-red-400" },
   processed: { label: "Diproses", dot: "bg-violet-400", pill: "bg-violet-500/15 text-violet-400" },
 };
 
-const STATUS_OPTIONS = ["requested", "approved", "rejected", "processed"];
+const STATUS_OPTIONS = ["requested", "processed", "rejected"];
 
 const REFUND_METHOD_LABEL = {
   original_payment: "Dana ke rekening asal (via Midtrans)",
@@ -66,7 +99,11 @@ const REFUND_METHOD_LABEL = {
 };
 
 function statusMeta(status) {
-  return STATUS_META[status] || STATUS_META.requested;
+  return STATUS_META[status] || {
+    label: status || "-",
+    dot: "bg-zinc-400",
+    pill: "bg-zinc-500/15 text-zinc-400",
+  };
 }
 
 function formatRupiah(value) {
@@ -190,7 +227,7 @@ function RefundTrendChart({ refunds }) {
 
 function StatusDistributionChart({ refunds }) {
   const counts = useMemo(() => {
-    const base = { requested: 0, approved: 0, rejected: 0, processed: 0 };
+    const base = { requested: 0, processed: 0, rejected: 0 };
     refunds.forEach((r) => {
       if (base[r.status] !== undefined) base[r.status] += 1;
     });
@@ -201,7 +238,6 @@ function StatusDistributionChart({ refunds }) {
 
   const COLORS = {
     requested: "#fbbf24",
-    approved: "#34d399",
     rejected: "#f87171",
     processed: "#a78bfa",
   };
@@ -275,12 +311,13 @@ function RecentRefundsList({ refunds, onSelect }) {
       ) : (
         <div className="divide-y divide-zinc-800/60">
           {recent.map((r) => {
-            const meta = statusMeta(r.status);
             return (
               <div key={r.id} className="flex items-center justify-between gap-4 py-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-mono text-zinc-400">#ORD-{r.order_id}</span>
+                    <span className="text-xs font-mono text-zinc-400">
+                      {r.order_number || `#ORD-${r.order_id}`}
+                    </span>
                     <span className="text-[11px] text-zinc-600">{formatTimeAgo(r.created_at)}</span>
                   </div>
                   <p className="text-sm text-zinc-300 truncate mt-0.5 max-w-xs">
@@ -309,6 +346,75 @@ function RecentRefundsList({ refunds, onSelect }) {
   );
 }
 
+function ReconciliationEventsPanel({ events, loading, error }) {
+  return (
+    <section className="mb-6 rounded-2xl border border-zinc-800/80 bg-[#12151c] overflow-hidden">
+      <div className="border-b border-zinc-800/80 px-5 py-4">
+        <h3 className="text-sm font-semibold text-white">Rekonsiliasi Pembayaran</h3>
+        <p className="mt-1 text-xs text-zinc-500">
+          Event pembayaran dari endpoint rekonsiliasi; bukan riwayat perubahan status refund.
+        </p>
+      </div>
+
+      {loading ? (
+        <p className="px-5 py-8 text-center text-sm text-zinc-500">
+          Memuat event rekonsiliasi...
+        </p>
+      ) : error ? (
+        <div className="px-5 py-4 text-sm text-red-400" role="alert">
+          Gagal memuat rekonsiliasi: {error}
+        </div>
+      ) : events.length === 0 ? (
+        <p className="px-5 py-8 text-center text-sm text-zinc-500">
+          Belum ada event rekonsiliasi pembayaran.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[850px] text-left">
+            <thead>
+              <tr className="border-b border-zinc-800/80">
+                {["WAKTU", "ORDER", "PAYMENT", "ALASAN", "STATUS TRANSAKSI", "NOMINAL"].map(
+                  (label) => (
+                    <th
+                      key={label}
+                      className="px-5 py-3 text-xs font-semibold tracking-wider text-zinc-500"
+                    >
+                      {label}
+                    </th>
+                  )
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {events.map((event) => (
+                <tr key={event.id} className="border-b border-zinc-800/60 last:border-b-0">
+                  <td className="px-5 py-3 text-sm text-zinc-400">
+                    {formatDateTime(event.created_at)}
+                  </td>
+                  <td className="px-5 py-3 font-mono text-sm text-white">
+                    {event.order_number ||
+                      (event.order_id ? `#ORD-${event.order_id}` : "-")}
+                  </td>
+                  <td className="px-5 py-3 font-mono text-sm text-zinc-300">
+                    {event.payment_id ? `#PAY-${event.payment_id}` : "-"}
+                  </td>
+                  <td className="px-5 py-3 text-sm text-zinc-300">{event.reason || "-"}</td>
+                  <td className="px-5 py-3 text-sm text-zinc-300">
+                    {event.transaction_status || "-"}
+                  </td>
+                  <td className="px-5 py-3 text-sm text-zinc-300">
+                    {event.gross_amount == null ? "-" : formatRupiah(event.gross_amount)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ============================================================
 // SKELETON ROW
 // ============================================================
@@ -316,7 +422,7 @@ function RecentRefundsList({ refunds, onSelect }) {
 function SkeletonRow() {
   return (
     <tr className="border-b border-zinc-800/60">
-      {Array.from({ length: 6 }).map((_, i) => (
+      {Array.from({ length: 8 }).map((_, i) => (
         <td key={i} className="py-4 px-6">
           <div className="h-4 w-20 rounded bg-zinc-800 animate-pulse" />
         </td>
@@ -329,12 +435,21 @@ function SkeletonRow() {
 // MODAL DETAIL PENGAJUAN REFUND
 // ============================================================
 
-function RefundDetailModal({ open, refund, onClose, onApprove, onReject, processing }) {
+function RefundDetailModal({
+  open,
+  refund,
+  onClose,
+  onApprove,
+  onReject,
+  processing,
+  detailLoading,
+}) {
   if (!open || !refund) return null;
 
   const meta = statusMeta(refund.status);
   const isPending = refund.status === "requested";
   const canAutoApprove = refund.refund_method === "original_payment";
+  const payment = refund.payment_info;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
@@ -354,7 +469,9 @@ function RefundDetailModal({ open, refund, onClose, onApprove, onReject, process
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
             <span className="text-zinc-500">Order</span>
-            <span className="font-mono text-white">#ORD-{refund.order_id}</span>
+            <span className="font-mono text-white">
+              {refund.order_number || `#ORD-${refund.order_id}`}
+            </span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-zinc-500">Payment</span>
@@ -362,6 +479,34 @@ function RefundDetailModal({ open, refund, onClose, onApprove, onReject, process
               {refund.payment_id ? `#PAY-${refund.payment_id}` : "Perlu rekonsiliasi"}
             </span>
           </div>
+          {payment && (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">Provider / status payment</span>
+                <span className="text-white text-right">
+                  {[payment.provider, payment.status].filter(Boolean).join(" / ") || "-"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">Metode / nominal payment</span>
+                <span className="text-white text-right">
+                  {[payment.payment_method, formatRupiah(payment.amount)]
+                    .filter(Boolean)
+                    .join(" / ")}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">ID transaksi</span>
+                <span className="text-white text-right break-all">
+                  {payment.transaction_id || "-"}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">Dibayar</span>
+                <span className="text-white">{formatDateTime(payment.paid_at)}</span>
+              </div>
+            </>
+          )}
 
           {refund.order_info && (
             <>
@@ -397,12 +542,26 @@ function RefundDetailModal({ open, refund, onClose, onApprove, onReject, process
           </div>
 
           {refund.processed_at && (
-            <div className="flex items-center justify-between">
-              <span className="text-zinc-500">Diproses</span>
-              <span className="text-white">{formatDateTime(refund.processed_at)}</span>
-            </div>
+            <>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">Diproses</span>
+                <span className="text-white">{formatDateTime(refund.processed_at)}</span>
+              </div>
+              {refund.processed_by && (
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-500">Diproses oleh (ID)</span>
+                  <span className="text-white">{refund.processed_by}</span>
+                </div>
+              )}
+            </>
           )}
         </div>
+
+        {detailLoading && (
+          <p className="mt-3 text-xs text-zinc-500" role="status">
+            Memuat detail refund terbaru...
+          </p>
+        )}
 
         <div className="mt-5">
           <label className="block text-xs font-medium text-zinc-400 mb-1.5">
@@ -422,8 +581,8 @@ function RefundDetailModal({ open, refund, onClose, onApprove, onReject, process
           </div>
           {isPending && !canAutoApprove && (
             <p className="mt-1.5 text-xs text-amber-400">
-              Persetujuan otomatis via Midtrans hanya berlaku untuk metode "Dana ke rekening
-              asal". Metode ini perlu diproses manual di luar sistem.
+              Persetujuan otomatis via Midtrans hanya berlaku untuk metode &quot;Dana ke rekening
+              asal&quot;. Metode ini perlu diproses manual di luar sistem.
             </p>
           )}
         </div>
@@ -524,105 +683,215 @@ function StatusFilterDropdown({ value, onChange }) {
 export default function RefundManagementPage() {
   const [refunds, setRefunds] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [relatedDataError, setRelatedDataError] = useState("");
+  const [actionNotice, setActionNotice] = useState(null);
+  const [reconciliationEvents, setReconciliationEvents] = useState([]);
+  const [reconciliationLoading, setReconciliationLoading] = useState(true);
+  const [reconciliationError, setReconciliationError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
 
   const [selectedRefund, setSelectedRefund] = useState(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
 
   // --------------------------------------------------------
   // LOAD REFUNDS
   // --------------------------------------------------------
   const fetchRefunds = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg("");
     try {
-      const res = await apiFetch(`${REFUNDS_ENDPOINT}/`, { method: "GET" });
-      const data = extractArray(res);
-      setRefunds(data);
+      const refundsResponse = await apiFetch(`${REFUNDS_ENDPOINT}/`, { method: "GET" });
+      const data = extractArray(refundsResponse, "refund");
+      setLoadError("");
+      setRelatedDataError("");
+      setReconciliationLoading(true);
+      setReconciliationError("");
 
-      // Best-effort: ambil info pengguna & event dari endpoint order.
-      // Endpoint /api/orders/<id> belum dikonfirmasi bentuk responsnya,
-      // jadi kegagalan di sini tidak menghentikan tampilan tabel utama.
-      data.forEach(async (refund) => {
-        try {
-          const orderRes = await apiFetch(`${ORDERS_ENDPOINT}/${refund.order_id}`, {
-            method: "GET",
-          });
-          const order = orderRes?.data || orderRes;
-          const userName = order?.user?.full_name || order?.user_name || null;
-          const eventTitle =
-            order?.event?.title ||
-            order?.items?.[0]?.ticket_category?.event?.title ||
-            order?.order_items?.[0]?.ticket_category?.event?.title ||
-            null;
+      const [ordersResult, paymentsResult, reconciliationResult] = await Promise.allSettled([
+        apiFetch(`${ORDERS_ENDPOINT}`, { method: "GET" }).then((response) =>
+          extractArray(response, "order")
+        ),
+        fetchAllPayments(),
+        apiFetch(RECONCILIATION_ENDPOINT, { method: "GET" }).then((response) =>
+          extractArray(response, "rekonsiliasi")
+        ),
+      ]);
 
-          if (userName || eventTitle) {
-            setRefunds((prev) =>
-              prev.map((r) =>
-                r.id === refund.id
-                  ? { ...r, order_info: { user_name: userName, event_title: eventTitle } }
-                  : r
-              )
-            );
-          }
-        } catch {
-          // Diamkan — kolom PENGGUNA/EVENT akan menampilkan "-"
-        }
-      });
+      const errors = [];
+      const orders =
+        ordersResult.status === "fulfilled" ? ordersResult.value : [];
+      const payments =
+        paymentsResult.status === "fulfilled" ? paymentsResult.value : [];
+      const events =
+        reconciliationResult.status === "fulfilled"
+          ? reconciliationResult.value
+          : [];
+
+      if (ordersResult.status === "rejected") {
+        errors.push(`Order: ${ordersResult.reason?.message || "gagal dimuat"}`);
+      }
+      if (paymentsResult.status === "rejected") {
+        errors.push(`Payment: ${paymentsResult.reason?.message || "gagal dimuat"}`);
+      }
+      if (reconciliationResult.status === "rejected") {
+        setReconciliationError(
+          reconciliationResult.reason?.message || "Gagal memuat event rekonsiliasi."
+        );
+      }
+
+      const ordersById = new Map(orders.map((order) => [String(order.id), order]));
+      const paymentsById = new Map(
+        payments.map((payment) => [String(payment.id), payment])
+      );
+
+      setRefunds(
+        data.map((refund) => {
+          const order = ordersById.get(String(refund.order_id));
+          const payment = refund.payment_id
+            ? paymentsById.get(String(refund.payment_id))
+            : null;
+
+          return {
+            ...refund,
+            order_number: order?.order_number || null,
+            order_info: {
+              user_name: payment?.user?.full_name || null,
+              event_title: null,
+            },
+            payment_info: payment || null,
+            payment_data_available: paymentsResult.status === "fulfilled",
+          };
+        })
+      );
+      setReconciliationEvents(
+        events.map((event) => ({
+          ...event,
+          order_number:
+            ordersById.get(String(event.order_id))?.order_number || null,
+        }))
+      );
+      setRelatedDataError(errors.join(" "));
     } catch (err) {
-      setErrorMsg(err.message);
+      setLoadError(err.message || "Gagal memuat daftar refund.");
     } finally {
       setLoading(false);
+      setReconciliationLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchRefunds();
+    Promise.resolve().then(fetchRefunds);
   }, [fetchRefunds]);
 
-  const filteredRefunds = refunds.filter((r) => {
+  const refreshRefunds = () => {
+    setLoading(true);
+    setLoadError("");
+    setRelatedDataError("");
+    setReconciliationLoading(true);
+    setReconciliationError("");
+    fetchRefunds();
+  };
+
+  const filteredRefunds = useMemo(() => refunds.filter((r) => {
     if (statusFilter && r.status !== statusFilter) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
-      const orderLabel = `ord-${r.order_id}`;
-      if (!orderLabel.includes(q) && !String(r.order_id).includes(q)) return false;
+      const searchableText = [
+        r.id,
+        r.order_id,
+        r.order_number,
+        r.payment_id,
+        r.payment_info?.transaction_id,
+        r.payment_info?.provider,
+        r.payment_info?.payment_method,
+        r.order_info?.user_name,
+        r.reason,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!searchableText.includes(q)) return false;
     }
     return true;
-  });
+  }), [refunds, search, statusFilter]);
 
   // --------------------------------------------------------
   // DETAIL / APPROVE / REJECT
   // --------------------------------------------------------
-  const openDetail = (refund) => {
+  const openDetail = async (refund) => {
     setSelectedRefund(refund);
     setDetailOpen(true);
+    setDetailLoading(true);
+    setActionNotice(null);
+    try {
+      const response = await apiFetch(`${REFUNDS_ENDPOINT}/${refund.id}`, {
+        method: "GET",
+      });
+      const detail = response?.data;
+      if (!detail || String(detail.id) !== String(refund.id)) {
+        throw new Error("Respons detail refund tidak sesuai.");
+      }
+      setSelectedRefund((current) =>
+        current && String(current.id) === String(refund.id)
+          ? {
+              ...detail,
+              order_number: refund.order_number,
+              order_info: refund.order_info,
+              payment_info: refund.payment_info,
+            }
+          : current
+      );
+    } catch (err) {
+      setActionNotice({
+        type: "error",
+        message: `Gagal memuat detail terbaru: ${err.message}`,
+      });
+    } finally {
+      setDetailLoading(false);
+    }
   };
 
   const closeDetail = () => {
     if (processing) return;
     setDetailOpen(false);
     setSelectedRefund(null);
+    setDetailLoading(false);
   };
 
   const handleApprove = async () => {
     if (!selectedRefund) return;
     setProcessing(true);
-    setErrorMsg("");
+    setActionNotice(null);
     try {
       const res = await apiFetch(`${REFUNDS_ENDPOINT}/${selectedRefund.id}/approve`, {
         method: "POST",
       });
-      const updated = res?.data?.refund || res?.data;
+      if (res?.status === "pending") {
+        setActionNotice({
+          type: "warning",
+          message:
+            res.message ||
+            "Gateway menerima refund, tetapi status lokal belum tersimpan. Periksa kembali sebelum mencoba lagi.",
+        });
+        return;
+      }
+      const updated = res?.data?.refund;
+      if (!updated || String(updated.id) !== String(selectedRefund.id)) {
+        throw new Error("Respons persetujuan refund tidak sesuai.");
+      }
       setRefunds((prev) =>
         prev.map((r) => (r.id === selectedRefund.id ? { ...r, ...updated } : r))
       );
       setDetailOpen(false);
       setSelectedRefund(null);
+      setActionNotice({
+        type: "success",
+        message: res.message || "Refund berhasil diproses.",
+      });
     } catch (err) {
-      setErrorMsg(err.message);
+      setActionNotice({ type: "error", message: err.message });
     } finally {
       setProcessing(false);
     }
@@ -631,19 +900,26 @@ export default function RefundManagementPage() {
   const handleReject = async () => {
     if (!selectedRefund) return;
     setProcessing(true);
-    setErrorMsg("");
+    setActionNotice(null);
     try {
       const res = await apiFetch(`${REFUNDS_ENDPOINT}/${selectedRefund.id}/reject`, {
         method: "POST",
       });
       const updated = res?.data;
+      if (!updated || String(updated.id) !== String(selectedRefund.id)) {
+        throw new Error("Respons penolakan refund tidak sesuai.");
+      }
       setRefunds((prev) =>
         prev.map((r) => (r.id === selectedRefund.id ? { ...r, ...updated } : r))
       );
       setDetailOpen(false);
       setSelectedRefund(null);
+      setActionNotice({
+        type: "success",
+        message: res.message || "Pengajuan refund berhasil ditolak.",
+      });
     } catch (err) {
-      setErrorMsg(err.message);
+      setActionNotice({ type: "error", message: err.message });
     } finally {
       setProcessing(false);
     }
@@ -658,7 +934,9 @@ export default function RefundManagementPage() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
             <input
               type="text"
-              placeholder="Cari event, order, atau user..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari order, payment, transaksi, atau alasan..."
               className="w-full rounded-lg bg-[#12151c] border border-zinc-800 pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
             />
           </div>
@@ -673,14 +951,44 @@ export default function RefundManagementPage() {
             </p>
           </div>
 
-          {errorMsg && (
-            <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-              {errorMsg}
+          {actionNotice && (
+            <div
+              className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
+                actionNotice.type === "success"
+                  ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-400"
+                : actionNotice.type === "warning"
+                  ? "border-amber-500/20 bg-amber-500/10 text-amber-300"
+                  : "border-red-500/20 bg-red-500/10 text-red-400"
+              }`}
+              role={actionNotice.type === "success" ? "status" : "alert"}
+              aria-live="polite"
+            >
+              {actionNotice.message}
             </div>
           )}
 
-          {/* RINGKASAN — selalu tampil, nilainya nol kalau belum ada data */}
-          {!loading && (
+          {loadError && (
+            <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+              <p role="alert">Gagal memuat daftar refund: {loadError}</p>
+              <button
+                type="button"
+                onClick={refreshRefunds}
+                className="mt-2 font-semibold underline underline-offset-2"
+              >
+                Coba lagi
+              </button>
+            </div>
+          )}
+
+          {relatedDataError && !loadError && (
+            <div className="mb-4 rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+              Data refund dimuat, tetapi sebagian informasi order/payment tidak tersedia.{" "}
+              {relatedDataError}
+            </div>
+          )}
+
+          {/* Ringkasan hanya ditampilkan setelah daftar refund berhasil dimuat. */}
+          {!loading && !loadError && (
             <>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
                 <StatCard label="Total Pengajuan" value={refunds.length} />
@@ -713,23 +1021,29 @@ export default function RefundManagementPage() {
             </>
           )}
 
+          {!loadError && (
+            <ReconciliationEventsPanel
+              events={reconciliationEvents}
+              loading={reconciliationLoading}
+              error={reconciliationError}
+            />
+          )}
+
           <div className="flex items-center justify-between gap-4 mb-6">
             <StatusFilterDropdown value={statusFilter} onChange={setStatusFilter} />
-
-            <div className="relative w-[240px]">
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Cari nomor order..."
-                className="w-full rounded-lg bg-[#12151c] border border-zinc-800 px-3 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-              />
-            </div>
+            <button
+              type="button"
+              onClick={refreshRefunds}
+              disabled={loading}
+              className="rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-2.5 text-sm text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+            >
+              {loading ? "Memuat..." : "Muat ulang"}
+            </button>
           </div>
 
           <div className="rounded-2xl border border-zinc-800/80 bg-[#12151c] overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left min-w-[950px]">
+              <table className="w-full text-left min-w-[1100px]">
                 <thead>
                   <tr className="border-b border-zinc-800/80">
                     <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
@@ -740,6 +1054,9 @@ export default function RefundManagementPage() {
                     </th>
                     <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
                       EVENT
+                    </th>
+                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
+                      PEMBAYARAN
                     </th>
                     <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
                       JUMLAH
@@ -764,9 +1081,9 @@ export default function RefundManagementPage() {
                     </>
                   )}
 
-                  {!loading && filteredRefunds.length === 0 && (
+                  {!loading && !loadError && filteredRefunds.length === 0 && (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-sm text-zinc-500">
+                      <td colSpan={8} className="py-10 text-center text-sm text-zinc-500">
                         {search || statusFilter
                           ? "Tidak ada pengajuan refund yang cocok."
                           : "Belum ada pengajuan refund."}
@@ -774,22 +1091,55 @@ export default function RefundManagementPage() {
                     </tr>
                   )}
 
+                  {!loading && loadError && (
+                    <tr>
+                      <td colSpan={8} className="py-10 text-center text-sm text-zinc-500">
+                        Daftar refund tidak dapat ditampilkan sampai pemuatan berhasil.
+                      </td>
+                    </tr>
+                  )}
+
                   {!loading &&
+                    !loadError &&
                     filteredRefunds.map((refund) => {
                       const meta = statusMeta(refund.status);
+                      const payment = refund.payment_info;
                       return (
                         <tr
                           key={refund.id}
                           className="border-b border-zinc-800/60 last:border-b-0 hover:bg-white/[0.02] transition-colors"
                         >
                           <td className="py-4 px-6 text-sm font-mono text-white">
-                            #ORD-{refund.order_id}
+                            {refund.order_number || `#ORD-${refund.order_id}`}
                           </td>
                           <td className="py-4 px-6 text-sm text-zinc-300">
                             {refund.order_info?.user_name || "-"}
                           </td>
                           <td className="py-4 px-6 text-sm text-zinc-300">
                             {refund.order_info?.event_title || "-"}
+                          </td>
+                          <td className="py-4 px-6 text-sm text-zinc-300">
+                            {payment ? (
+                              <>
+                                <span className="block">
+                                  {payment.provider || "-"} / {payment.status || "-"}
+                                </span>
+                                <span className="block text-xs text-zinc-500">
+                                  {payment.payment_method || "-"}
+                                  {payment.transaction_id
+                                    ? ` · ${payment.transaction_id}`
+                                    : ""}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-amber-400">
+                                {!refund.payment_data_available
+                                  ? "Informasi payment tidak tersedia"
+                                  : refund.payment_id
+                                    ? `#PAY-${refund.payment_id} tidak ditemukan`
+                                    : "Perlu rekonsiliasi"}
+                              </span>
+                            )}
                           </td>
                           <td className="py-4 px-6 text-sm text-zinc-300">
                             {formatRupiah(refund.amount)}
@@ -831,6 +1181,7 @@ export default function RefundManagementPage() {
         onApprove={handleApprove}
         onReject={handleReject}
         processing={processing}
+        detailLoading={detailLoading}
       />
     </div>
   );
