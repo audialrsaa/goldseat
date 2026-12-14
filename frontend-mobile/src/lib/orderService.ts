@@ -15,10 +15,32 @@ export type Order = {
   id: number;
   order_number: string;
   status: "pending" | "paid" | "expired" | "cancelled" | string;
+  subtotal: number;
   total: number;
   discount_amount: number;
+  voucher_code: string | null;
+  late_settlement?: {
+    detected_at: string;
+    reason: string | null;
+  } | null;
+  vouchers?: {
+    voucher_code: string;
+    discount_type: string;
+    discount_value: number;
+    event_id: number | null;
+    discount_amount: number;
+  }[];
   expired_at: string | null;
   items: OrderItem[];
+};
+
+export type OrderVoucherSummary = {
+  order_id: number;
+  subtotal: number;
+  discount_amount: number;
+  voucher_code: string | null;
+  vouchers?: Order["vouchers"];
+  total: number;
 };
 
 export type OrderSummary = {
@@ -82,6 +104,28 @@ export async function cancelOrder(orderId: number): Promise<Order> {
   return request(`${ENDPOINTS.orders}/${orderId}/cancel`, {
     method: "PATCH",
     headers: await authHeaders(),
+  });
+}
+
+export async function applyOrderVoucher(
+  orderId: number,
+  code: string
+): Promise<OrderVoucherSummary> {
+  return request(ENDPOINTS.orderVoucher(orderId), {
+    method: "POST",
+    headers: await authHeaders(),
+    body: JSON.stringify({ code }),
+  });
+}
+
+export async function removeOrderVoucher(
+  orderId: number,
+  code?: string,
+): Promise<OrderVoucherSummary> {
+  return request(ENDPOINTS.orderVoucher(orderId), {
+    method: "DELETE",
+    headers: await authHeaders(),
+    ...(code ? { body: JSON.stringify({ code }) } : {}),
   });
 }
 

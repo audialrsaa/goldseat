@@ -713,6 +713,7 @@ def update_event(id):
             event.id,
             event.title,
             event.event_date,
+            event_manager_id=event.created_by,
         )
     elif (
         previous_status == "published"
@@ -782,6 +783,7 @@ def publish_event(id):
                 event.id,
                 event.title,
                 event.event_date,
+                event_manager_id=event.created_by,
             )
 
         return jsonify({
@@ -820,6 +822,7 @@ def delete_event(id):
     event_id = event.id
     event_title = event.title
     event_date = event.event_date
+    event_manager_id = event.created_by
     owner_ids = []
 
     if should_notify_cancelled:
@@ -831,13 +834,14 @@ def delete_event(id):
     db.session.delete(event)
     db.session.commit()
 
-    if should_notify_cancelled and owner_ids:
+    if should_notify_cancelled and (owner_ids or event_manager_id):
         safe_notify(
             notify_event_cancelled,
             event_id,
             event_title,
             event_date,
             owner_ids=owner_ids,
+            event_manager_id=event_manager_id,
         )
 
     return jsonify({

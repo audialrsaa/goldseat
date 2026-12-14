@@ -48,6 +48,13 @@ class Order(db.Model):
         default="pending"
     )
 
+    legacy_pricing = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=False,
+        server_default=db.false(),
+    )
+
     # =========================================================
     # TOTAL
     # =========================================================
@@ -151,6 +158,12 @@ class Order(db.Model):
         )
     )
 
+    applied_vouchers = db.relationship(
+        "OrderVoucher",
+        back_populates="order",
+        lazy=True,
+    )
+
     # =========================================================
     # ORDER ITEMS
     # =========================================================
@@ -176,6 +189,29 @@ class Order(db.Model):
     # =========================================================
 
     def to_dict(self):
+        voucher_snapshots = sorted(
+            self.applied_vouchers,
+            key=lambda snapshot: snapshot.voucher_id,
+        )
+        voucher_details = [
+            {
+                "voucher_code": snapshot.voucher_code,
+                "discount_type": snapshot.discount_type,
+                "discount_value": float(snapshot.discount_value),
+                "event_id": snapshot.event_id,
+                "discount_amount": float(snapshot.discount_amount),
+            }
+            for snapshot in voucher_snapshots
+        ]
+        late_payments = [
+            payment for payment in self.payments
+            if payment.late_settlement_at is not None
+        ]
+        latest_late_payment = max(
+            late_payments,
+            key=lambda payment: payment.late_settlement_at,
+            default=None,
+        )
 
         return {
             "id": self.id,
@@ -194,10 +230,31 @@ class Order(db.Model):
 
             "voucher_id": self.voucher_id,
 
+            "voucher_code": (
+                ", ".join(
+                    snapshot.voucher_code
+                    for snapshot in voucher_snapshots
+                )
+                or (self.voucher.code if self.voucher else None)
+            ),
+
+            "vouchers": voucher_details,
+
             "discount_amount": (
                 float(self.discount_amount)
                 if self.discount_amount is not None
                 else 0
+            ),
+
+            "late_settlement": (
+                {
+                    "detected_at": (
+                        latest_late_payment.late_settlement_at.isoformat()
+                    ),
+                    "reason": latest_late_payment.late_settlement_reason,
+                }
+                if latest_late_payment
+                else None
             ),
 
             "expired_at": (

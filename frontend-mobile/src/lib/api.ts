@@ -12,6 +12,8 @@ export const ENDPOINTS = {
   ticketCategories: `${API_URL}/api/ticket-categories/`,
 
   orders: `${API_URL}/api/orders`,
+  orderVoucher: (orderId: number | string) =>
+    `${API_URL}/api/orders/${orderId}/voucher`,
   myOrders: `${API_URL}/api/orders/my`,
   orderItems: `${API_URL}/api/order-items/`,
   payments: `${API_URL}/api/payments`,

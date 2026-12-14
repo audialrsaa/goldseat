@@ -25,7 +25,8 @@ import {
 } from "../../lib/ticketCategoryService";
 import { createOrderWithItem, isSessionExpired } from "../../lib/orderService";
 
-const available = (c: TicketCategory) => Math.max(0, c.stock - c.sold);
+const available = (c: TicketCategory) =>
+  Math.max(0, c.available ?? c.stock - c.sold - (c.reserved ?? 0));
 const purchasable = (c: TicketCategory) => c.active && available(c) > 0;
 const maxQtyFor = (c: TicketCategory) =>
   Math.max(1, Math.min(available(c), c.max_qty_per_user ?? 6));

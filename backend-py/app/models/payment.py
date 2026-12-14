@@ -61,6 +61,12 @@ class Payment(db.Model):
         nullable=True
     )
 
+    gateway_order_id = db.Column(
+        db.String(50),
+        unique=True,
+        nullable=True
+    )
+
     # =========================================================
     # AMOUNT
     # =========================================================
@@ -85,6 +91,16 @@ class Payment(db.Model):
 
     paid_at = db.Column(
         db.DateTime,
+        nullable=True
+    )
+
+    late_settlement_at = db.Column(
+        db.DateTime,
+        nullable=True
+    )
+
+    late_settlement_reason = db.Column(
+        db.String(100),
         nullable=True
     )
 
@@ -152,6 +168,8 @@ class Payment(db.Model):
 
             "transaction_id": self.transaction_id,
 
+            "gateway_order_id": self.gateway_order_id,
+
             "amount": (
                 float(self.amount)
                 if self.amount is not None
@@ -165,6 +183,14 @@ class Payment(db.Model):
                 if self.paid_at
                 else None
             ),
+
+            "late_settlement_at": (
+                self.late_settlement_at.isoformat()
+                if self.late_settlement_at
+                else None
+            ),
+
+            "late_settlement_reason": self.late_settlement_reason,
 
             "raw_response": self.raw_response,
 

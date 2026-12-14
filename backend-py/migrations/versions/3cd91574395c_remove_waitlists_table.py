@@ -8,7 +8,7 @@ Create Date: 2026-08-28 09:02:59.056898
 
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects import mysql
+from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
@@ -29,24 +29,36 @@ def upgrade():
     # REMOVE WAITLIST FROM NOTIFICATION TYPE
     # =========================================================
 
+    op.execute(
+        "CREATE TYPE notification_type_without_waitlist AS ENUM "
+        "('order_update', 'promo', 'system', 'refund')"
+    )
     with op.batch_alter_table("notifications", schema=None) as batch_op:
         batch_op.alter_column(
             "type",
-            existing_type=mysql.ENUM(
+            existing_type=postgresql.ENUM(
                 "order_update",
                 "promo",
                 "system",
                 "refund",
                 "waitlist",
+                name="notification_type",
+                create_type=False,
             ),
-            type_=sa.Enum(
+            type_=postgresql.ENUM(
                 "order_update",
                 "promo",
                 "system",
                 "refund",
+                name="notification_type_without_waitlist",
+                create_type=False,
             ),
             existing_nullable=False,
+            postgresql_using=(
+                '"type"::text::notification_type_without_waitlist'
+            ),
         )
+    op.execute("DROP TYPE notification_type")
 
 
 def downgrade():
@@ -54,6 +66,14 @@ def downgrade():
     # RESTORE WAITLIST TABLE
     # =========================================================
 
+    op.execute(
+        "CREATE TYPE notification_type AS ENUM "
+        "('order_update', 'promo', 'system', 'refund', 'waitlist')"
+    )
+    op.execute(
+        "CREATE TYPE waitlist_status AS ENUM "
+        "('waiting', 'notified', 'expired', 'converted')"
+    )
     op.create_table(
         "waitlists",
 
@@ -93,11 +113,13 @@ def downgrade():
 
         sa.Column(
             "status",
-            mysql.ENUM(
+            postgresql.ENUM(
                 "waiting",
                 "notified",
                 "expired",
                 "converted",
+                name="waitlist_status",
+                create_type=False,
             ),
             nullable=False,
         ),
@@ -172,18 +194,24 @@ def downgrade():
     with op.batch_alter_table("notifications", schema=None) as batch_op:
         batch_op.alter_column(
             "type",
-            existing_type=sa.Enum(
+            existing_type=postgresql.ENUM(
                 "order_update",
                 "promo",
                 "system",
                 "refund",
+                name="notification_type_without_waitlist",
+                create_type=False,
             ),
-            type_=mysql.ENUM(
+            type_=postgresql.ENUM(
                 "order_update",
                 "promo",
                 "system",
                 "refund",
-                "waitlist",  
+                "waitlist",
+                name="notification_type",
+                create_type=False,
             ),
             existing_nullable=False,
+            postgresql_using='"type"::text::notification_type',
         )
+    op.execute("DROP TYPE notification_type_without_waitlist")

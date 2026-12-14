@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Image,
   Platform,
+  TextInput,
 } from "react-native";
 import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -20,6 +21,8 @@ import { useCountdown, formatCountdown } from "../../../hooks/use-countdown";
 import {
   getOrderSummary,
   cancelOrder,
+  applyOrderVoucher,
+  removeOrderVoucher,
   parseExpiredAt,
   type OrderSummary,
 } from "../../../lib/orderService";
@@ -32,6 +35,12 @@ export default function CheckoutScreen() {
 
   const [summary, setSummary] = useState<OrderSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [voucherInput, setVoucherInput] = useState("");
+  const [voucherMessage, setVoucherMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [voucherLoading, setVoucherLoading] = useState(false);
   const expiredHandled = useRef(false);
 
   useEffect(() => {
@@ -47,6 +56,7 @@ export default function CheckoutScreen() {
           router.replace(`/booking/not-confirmed/${orderId}` as Href);
         } else {
           setSummary(data);
+          setVoucherInput("");
         }
       } catch (e: any) {
         if (!cancelled) setError(e.message ?? "Gagal memuat pesanan");
@@ -62,6 +72,72 @@ export default function CheckoutScreen() {
     [summary]
   );
   const secondsLeft = useCountdown(target);
+
+  const handleApplyVoucher = async () => {
+    if (!voucherInput.trim() || voucherLoading) return;
+
+    setVoucherLoading(true);
+    setVoucherMessage(null);
+    try {
+      const voucher = await applyOrderVoucher(orderId, voucherInput.trim());
+      setSummary((current) =>
+        current
+          ? {
+              ...current,
+              order: { ...current.order, ...voucher },
+            }
+          : current
+      );
+      setVoucherInput("");
+      setVoucherMessage({
+        type: "success",
+        text: `Voucher ${voucherInput.trim()} berhasil digunakan.`,
+      });
+    } catch (e: any) {
+      setVoucherMessage({
+        type: "error",
+        text:
+          e.message === "Network request failed"
+            ? "Tidak dapat menghubungi server. Periksa koneksi internet."
+            : e.message ?? "Voucher tidak dapat digunakan. Silakan coba lagi.",
+      });
+    } finally {
+      setVoucherLoading(false);
+    }
+  };
+
+  const handleRemoveVoucher = async (code?: string) => {
+    if (voucherLoading) return;
+
+    setVoucherLoading(true);
+    setVoucherMessage(null);
+    try {
+      const updatedOrder = await removeOrderVoucher(orderId, code);
+      setSummary((current) =>
+        current
+          ? {
+              ...current,
+              order: { ...current.order, ...updatedOrder },
+            }
+          : current
+      );
+      setVoucherInput("");
+      setVoucherMessage({
+        type: "success",
+        text: code ? `Voucher ${code} berhasil dihapus.` : "Semua voucher berhasil dihapus.",
+      });
+    } catch (e: any) {
+      setVoucherMessage({
+        type: "error",
+        text:
+          e.message === "Network request failed"
+            ? "Tidak dapat menghubungi server. Periksa koneksi internet."
+            : e.message ?? "Voucher tidak dapat dihapus. Silakan coba lagi.",
+      });
+    } finally {
+      setVoucherLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (secondsLeft === 0 && !expiredHandled.current) {
@@ -149,14 +225,28 @@ export default function CheckoutScreen() {
               </View>
             ))}
 
-            {order.discount_amount > 0 && (
+            <View style={styles.priceRow}>
+              <Text style={styles.priceLabel}>Subtotal</Text>
+              <Text style={styles.priceVal}>{formatRupiah(order.subtotal)}</Text>
+            </View>
+
+            {order.vouchers?.length ? order.vouchers.map((voucher) => (
+              <View key={voucher.voucher_code} style={styles.priceRow}>
+                <Text style={styles.priceLabel}>
+                  Diskon {voucher.voucher_code}
+                </Text>
+                <Text style={styles.priceVal}>
+                  - {formatRupiah(voucher.discount_amount)}
+                </Text>
+              </View>
+            )) : order.discount_amount > 0 ? (
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Diskon</Text>
+                <Text style={styles.priceLabel}>Diskon Voucher</Text>
                 <Text style={styles.priceVal}>
                   - {formatRupiah(order.discount_amount)}
                 </Text>
               </View>
-            )}
+            ) : null}
 
             <View style={styles.divider} />
 
@@ -166,14 +256,83 @@ export default function CheckoutScreen() {
             </View>
           </View>
 
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Kode Voucher</Text>
+            {(order.vouchers ?? []).map((voucher) => (
+              <View key={voucher.voucher_code} style={styles.appliedVoucher}>
+                <View style={styles.appliedVoucherText}>
+                  <Ionicons name="checkmark-circle" size={18} color={COLORS.primaryDark} />
+                  <Text style={styles.appliedVoucherCode}>{voucher.voucher_code}</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => handleRemoveVoucher(voucher.voucher_code)}
+                  disabled={voucherLoading}
+                  style={styles.removeVoucherBtn}
+                >
+                  {voucherLoading ? (
+                    <ActivityIndicator size="small" color={COLORS.primaryDark} />
+                  ) : (
+                    <Text style={styles.removeVoucherText}>Hapus</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            ))}
+            {(order.vouchers?.length ?? 0) > 1 && (
+              <TouchableOpacity
+                onPress={() => handleRemoveVoucher()}
+                disabled={voucherLoading}
+                style={styles.removeVoucherBtn}
+              >
+                <Text style={styles.removeVoucherText}>Hapus semua voucher</Text>
+              </TouchableOpacity>
+            )}
+            <View style={styles.voucherInputRow}>
+              <TextInput
+                value={voucherInput}
+                onChangeText={setVoucherInput}
+                placeholder="Masukkan kode voucher"
+                placeholderTextColor={COLORS.textLight}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!voucherLoading}
+                style={styles.voucherInput}
+              />
+              <TouchableOpacity
+                onPress={handleApplyVoucher}
+                disabled={voucherLoading || !voucherInput.trim()}
+                style={[
+                  styles.applyVoucherBtn,
+                  (voucherLoading || !voucherInput.trim()) && styles.disabledVoucherBtn,
+                ]}
+              >
+                {voucherLoading ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.applyVoucherText}>Gunakan</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+            {voucherMessage && (
+              <Text
+                style={[
+                  styles.voucherMessage,
+                  voucherMessage.type === "error" && styles.voucherError,
+                ]}
+              >
+                {voucherMessage.text}
+              </Text>
+            )}
+          </View>
+
           <Text style={styles.orderNumber}>No. Pesanan {order.order_number}</Text>
         </View>
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
         <TouchableOpacity
-          style={styles.payBtn}
+          style={[styles.payBtn, voucherLoading && styles.disabledVoucherBtn]}
           activeOpacity={0.88}
+          disabled={voucherLoading}
           onPress={() => router.push(`/booking/payment/${orderId}` as Href)}
         >
           <LinearGradient
@@ -244,6 +403,41 @@ const styles = StyleSheet.create({
   priceRow: { flexDirection: "row", justifyContent: "space-between" },
   priceLabel: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
   priceVal: { fontSize: 12, fontWeight: "700", color: COLORS.textMain },
+  voucherInputRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  voucherInput: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    backgroundColor: COLORS.inputBg,
+    color: COLORS.textMain,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    fontSize: 13,
+  },
+  applyVoucherBtn: {
+    minHeight: 44,
+    minWidth: 88,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: COLORS.primaryDark,
+  },
+  disabledVoucherBtn: { opacity: 0.55 },
+  applyVoucherText: { color: COLORS.white, fontSize: 12, fontWeight: "800" },
+  appliedVoucher: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: 44,
+  },
+  appliedVoucherText: { flexDirection: "row", alignItems: "center", gap: 8 },
+  appliedVoucherCode: { color: COLORS.textMain, fontSize: 13, fontWeight: "800" },
+  removeVoucherBtn: { minWidth: 58, alignItems: "center", paddingVertical: 8 },
+  removeVoucherText: { color: COLORS.primaryDark, fontSize: 12, fontWeight: "800" },
+  voucherMessage: { color: COLORS.primaryDark, fontSize: 12, fontWeight: "600" },
+  voucherError: { color: COLORS.error },
   divider: { height: 1, backgroundColor: COLORS.border },
   totalLabel: { fontSize: 14, fontWeight: "800", color: COLORS.textMain },
   totalVal: { fontSize: 16, fontWeight: "800", color: COLORS.primaryDark },

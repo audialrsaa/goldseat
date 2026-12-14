@@ -1,4 +1,5 @@
 from app.extensions import db
+from sqlalchemy import CheckConstraint
 
 
 class Voucher(db.Model):
@@ -6,6 +7,10 @@ class Voucher(db.Model):
 
     __table_args__ = (
         db.Index("idx_vouchers_event_id", "event_id"),
+        CheckConstraint(
+            "status IN ('draft', 'active', 'inactive')",
+            name="ck_vouchers_status",
+        ),
     )
 
     id = db.Column(
@@ -51,6 +56,20 @@ class Voucher(db.Model):
         nullable=False
     )
 
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default="draft",
+        server_default="draft",
+    )
+
+    allow_combination = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=True,
+        server_default=db.true(),
+    )
+
     start_date = db.Column(
         db.Date,
         nullable=False
@@ -81,6 +100,12 @@ class Voucher(db.Model):
         backref="vouchers"
     )
 
+    order_vouchers = db.relationship(
+        "OrderVoucher",
+        back_populates="voucher",
+        lazy=True,
+    )
+
     def to_dict(self):
         return {
             "id": self.id,
@@ -97,6 +122,8 @@ class Voucher(db.Model):
             if self.max_discount is not None
             else None,
             "quota": self.quota,
+            "status": self.status,
+            "allow_combination": self.allow_combination,
             "start_date": (
                 self.start_date.isoformat()
                 if self.start_date

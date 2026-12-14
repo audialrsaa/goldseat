@@ -1,7 +1,8 @@
 import hashlib
 import hmac
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 
 from flask import (
     request,
@@ -11,7 +12,8 @@ from flask import (
 
 from flask_jwt_extended import (
     jwt_required,
-    get_jwt_identity
+    get_jwt_identity,
+    get_jwt,
 )
 
 from sqlalchemy import or_, cast, String
@@ -19,7 +21,9 @@ from sqlalchemy import or_, cast, String
 from app.extensions import db
 
 from app.models.order import Order
+from app.models.order_item import OrderItem
 from app.models.payment import Payment
+from app.models.payment_reconciliation_event import PaymentReconciliationEvent
 from app.models.ticket import Ticket
 from app.models.user import User
 
@@ -30,6 +34,12 @@ from app.services.payment_service import (
 
 from app.services.ticket_service import (
     generate_tickets_for_order
+)
+from app.services.reservation_service import (
+    confirm_payment_reservations,
+    payment_has_complete_reservations,
+    release_payment_reservations,
+    reserve_payment_inventory,
 )
 
 from app.services.notification_service import (
@@ -79,26 +89,408 @@ def get_authenticated_user():
 def is_super_admin(user):
     if not user:
         return False
-
-    # Cek role langsung dari model User
     role = str(
         getattr(user, "role", "") or ""
     ).strip().lower().replace("-", "_").replace(" ", "_")
-
     if role in ("super_admin", "superadmin"):
         return True
-
-    # Cek role melalui relasi jika model menyediakan role_id
     role_id = getattr(user, "role_id", None)
-
-    if role_id is not None:
-        role_id = str(role_id).strip()
-        if role_id == "1":
-            return True
-
+    if role_id is not None and str(role_id).strip() == "1":
+        return True
     return False
 
 
+def _record_reconciliation_event(
+        reason,
+        data=None,
+        order=None,
+        payment=None,
+        gateway_order_id=None,
+        gross_amount=None,
+        details=None,
+):
+        payload = data if isinstance(data, dict) else {}
+        safe_details = {
+            key: payload.get(key)
+            for key in (
+                "status_code",
+                "transaction_status",
+                "fraud_status",
+                "payment_type",
+            )
+            if payload.get(key) is not None
+        }
+        if details:
+            safe_details.update(details)
+        db.session.add(PaymentReconciliationEvent(
+            order_id=order.id if order else None,
+            payment_id=payment.id if payment else None,
+            gateway_order_id=(
+                gateway_order_id
+                or payload.get("order_id")
+                or (payment.gateway_order_id if payment else None)
+            ),
+            transaction_id=payload.get("transaction_id"),
+            reason=reason,
+            transaction_status=payload.get("transaction_status"),
+            gross_amount=gross_amount,
+            details=safe_details or None,
+        ))
+
+
+def _merge_payment_response(payment, key, value):
+        response = payment.raw_response
+        if not isinstance(response, dict):
+            response = {}
+        else:
+            response = dict(response)
+        response[key] = value
+        payment.raw_response = response
+
+
+def _has_valid_payment_retry(order, current_payment):
+        candidates = (
+            Payment.query
+            .filter(
+                Payment.order_id == order.id,
+                Payment.provider == "midtrans",
+                Payment.status == "pending",
+                Payment.id != current_payment.id,
+            )
+            .order_by(Payment.id.asc())
+            .with_for_update()
+            .all()
+        )
+        return any(
+            payment_has_complete_reservations(order, payment)
+            for payment in candidates
+        )
+
+
+
+def _apply_gateway_status(order, payment, data):
+    transaction_status = data.get("transaction_status")
+
+    if transaction_status not in (
+        "settlement",
+        "capture",
+        "pending",
+        "expire",
+        "deny",
+        "cancel",
+    ):
+        return False, [], False
+
+    transaction_id = data.get("transaction_id")
+    if transaction_id:
+        payment.transaction_id = transaction_id
+
+    payment_method = map_payment_method(data.get("payment_type"))
+    if payment_method:
+        payment.payment_method = payment_method
+
+    _merge_payment_response(payment, "notification", data)
+
+    payment_success = (
+        transaction_status == "settlement"
+        or (
+            transaction_status == "capture"
+            and data.get("fraud_status") == "accept"
+        )
+    )
+
+    became_paid = False
+    generated_tickets = []
+
+    if payment_success:
+        # Callback pembayaran yang sama tidak boleh diproses dua kali.
+        if payment.status == "success" and payment.paid_at is not None:
+            return True, [], False
+
+        # Periksa tiket sebelum mengonfirmasi reservasi.
+        # Jika tiket sudah ada, jangan menambah sold lagi.
+        has_tickets = (
+            Ticket.query
+            .join(Ticket.order_item)
+            .filter(OrderItem.order_id == order.id)
+            .first()
+            is not None
+        )
+
+        if has_tickets:
+            reservations_valid = False
+            late_reason = "tickets_already_issued"
+        else:
+            try:
+                reservations_valid, late_reason = (
+                    confirm_payment_reservations(
+                        order,
+                        payment,
+                    )
+                )
+            except ValueError:
+                reservations_valid = False
+                late_reason = "invalid_order_inventory"
+
+        if reservations_valid:
+            payment.status = "success"
+            payment.paid_at = payment.paid_at or datetime.utcnow()
+            order.status = "paid"
+
+            _merge_payment_response(
+                payment,
+                "session_state",
+                "settled",
+            )
+
+            became_paid = True
+
+            owner_name = None
+            if order.user:
+                owner_name = (
+                    getattr(order.user, "full_name", None)
+                    or getattr(order.user, "name", None)
+                )
+
+            generated_tickets = generate_tickets_for_order(
+                order=order,
+                owner_name=owner_name,
+            )
+
+            # Tutup reservasi pembayaran lain setelah pembayaran berhasil.
+            other_pending_payments = (
+                Payment.query
+                .filter(
+                    Payment.order_id == order.id,
+                    Payment.provider == "midtrans",
+                    Payment.status == "pending",
+                    Payment.id != payment.id,
+                )
+                .order_by(Payment.id.asc())
+                .with_for_update()
+                .all()
+            )
+
+            for other_payment in other_pending_payments:
+                release_payment_reservations(
+                    order.id,
+                    other_payment.id,
+                )
+
+                _merge_payment_response(
+                    other_payment,
+                    "session_state",
+                    "closed_by_other_payment",
+                )
+
+        else:
+            retry_active = (
+                order.status == "pending"
+                and _has_valid_payment_retry(order, payment)
+            )
+
+            payment.status = "success"
+            payment.paid_at = payment.paid_at or datetime.utcnow()
+
+            if payment.late_settlement_at is None:
+                payment.late_settlement_at = datetime.utcnow()
+                payment.late_settlement_reason = (
+                    late_reason or "reservation_unavailable"
+                )
+
+                _record_reconciliation_event(
+                    "late_settlement",
+                    data=data,
+                    order=order,
+                    payment=payment,
+                    details={
+                        "late_reason": payment.late_settlement_reason,
+                    },
+                )
+
+            if order.status == "pending" and not retry_active:
+                order.status = (
+                    "expired"
+                    if late_reason == "order_expired"
+                    else "cancelled"
+                )
+
+            # Lepaskan hanya reservasi yang masih berstatus reserved.
+            release_payment_reservations(
+                order.id,
+                payment.id,
+            )
+
+            _merge_payment_response(
+                payment,
+                "session_state",
+                "late_settlement",
+            )
+
+    elif transaction_status == "pending":
+        if (
+            payment.status not in ("success", "expired", "failed")
+            and payment.paid_at is None
+        ):
+            payment.status = "pending"
+
+            _merge_payment_response(
+                payment,
+                "session_state",
+                "gateway_pending",
+            )
+
+    elif transaction_status == "expire":
+        if payment.status != "success" and payment.paid_at is None:
+            payment.status = "expired"
+
+            latest_payment = (
+                Payment.query
+                .filter_by(
+                    order_id=order.id,
+                    provider="midtrans",
+                )
+                .order_by(Payment.id.desc())
+                .first()
+            )
+
+            if latest_payment and latest_payment.id == payment.id:
+                if order.status == "pending":
+                    order.status = "expired"
+
+            release_payment_reservations(
+                order.id,
+                payment.id,
+            )
+
+            _merge_payment_response(
+                payment,
+                "session_state",
+                "expired",
+            )
+
+    elif transaction_status in ("deny", "cancel"):
+        if payment.status != "success" and payment.paid_at is None:
+            payment.status = "failed"
+
+            latest_payment = (
+                Payment.query
+                .filter_by(
+                    order_id=order.id,
+                    provider="midtrans",
+                )
+                .order_by(Payment.id.desc())
+                .first()
+            )
+
+            if latest_payment and latest_payment.id == payment.id:
+                if order.status == "pending":
+                    order.status = "cancelled"
+
+            release_payment_reservations(
+                order.id,
+                payment.id,
+            )
+
+            _merge_payment_response(
+                payment,
+                "session_state",
+                "failed",
+            )
+
+    return True, generated_tickets, became_paid
+
+
+
+def sync_payment_with_gateway(payment_id):
+        candidate = db.session.get(Payment, payment_id)
+        if not candidate or candidate.provider != "midtrans":
+            raise ValueError("Payment Midtrans tidak ditemukan")
+        if candidate.status != "pending":
+            return {
+                "transaction_status": candidate.status,
+                "payment": candidate,
+            }
+
+        order = candidate.order
+        gateway_order_id = candidate.gateway_order_id or order.order_number
+        try:
+            gateway_data = get_transaction_status(gateway_order_id)
+        except Exception as error:
+            _record_reconciliation_event(
+                "gateway_status_unknown",
+                order=order,
+                payment=candidate,
+                gateway_order_id=gateway_order_id,
+                details={"exception_type": type(error).__name__},
+            )
+            db.session.commit()
+            raise RuntimeError("Status transaksi gateway belum diketahui") from error
+
+        if not isinstance(gateway_data, dict):
+            raise RuntimeError("Respons status gateway tidak valid")
+        try:
+            amount = Decimal(str(gateway_data.get("gross_amount")))
+        except (InvalidOperation, TypeError, ValueError):
+            amount = None
+        if (
+            gateway_data.get("order_id") != gateway_order_id
+            or amount != Decimal(str(candidate.amount))
+        ):
+            _record_reconciliation_event(
+                "gateway_status_mismatch",
+                data=gateway_data,
+                order=order,
+                payment=candidate,
+                gateway_order_id=gateway_order_id,
+                gross_amount=amount,
+            )
+            db.session.commit()
+            raise RuntimeError("Respons gateway tidak sesuai dengan Payment")
+
+        locked_order = (
+            Order.query
+            .filter_by(id=candidate.order_id)
+            .with_for_update()
+            .first()
+        )
+        payment = (
+            Payment.query
+            .filter_by(id=candidate.id)
+            .with_for_update()
+            .first()
+        )
+        if not locked_order or not payment:
+            raise RuntimeError("Order atau Payment tidak ditemukan")
+        try:
+            recognized, tickets, became_paid = _apply_gateway_status(
+                locked_order,
+                payment,
+                gateway_data,
+            )
+            if not recognized:
+                _record_reconciliation_event(
+                    "unsupported_gateway_status",
+                    data=gateway_data,
+                    order=locked_order,
+                    payment=payment,
+                    gross_amount=amount,
+                )
+                db.session.commit()
+                raise RuntimeError("Status gateway tidak didukung")
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+
+        if became_paid:
+            safe_notify(notify_payment_success, locked_order, payment)
+        if tickets:
+            safe_notify(notify_tickets_issued, locked_order, tickets)
+        return {
+            "transaction_status": gateway_data.get("transaction_status"),
+            "payment": payment,
+        }
 
 # =========================================================
 # GET ALL PAYMENTS - SUPER ADMIN
@@ -390,7 +782,12 @@ def create_payment():
             "message": "Order ID tidak valid"
         }), 400
 
-    order = db.session.get(Order, order_id)
+    order = (
+        Order.query
+        .filter_by(id=order_id)
+        .with_for_update()
+        .first()
+    )
 
     if not order:
         return jsonify({
@@ -404,50 +801,209 @@ def create_payment():
             "message": "Anda tidak memiliki order ini"
         }), 403
 
-    if order.status != "pending":
-        return jsonify({
-            "status": "error",
-            "message": "Order tidak dapat dibayar",
-            "order_status": order.status
-        }), 400
-
-    if order.total is None or order.total <= 0:
-        return jsonify({
-            "status": "error",
-            "message": "Total order harus lebih dari 0"
-        }), 400
-
-    existing_payment = (
+    payment_history = (
+        Payment.query
+        .filter_by(order_id=order.id, provider="midtrans")
+        .order_by(Payment.id.asc())
+        .with_for_update()
+        .all()
+    )
+    existing_payment = next(
+        (payment for payment in reversed(payment_history)
+         if payment.status == "pending"),
+        None,
+    )
+    internal_payment = (
         Payment.query
         .filter_by(
             order_id=order.id,
-            provider="midtrans",
-            status="pending"
+            provider="internal",
+            status="success",
         )
         .order_by(Payment.id.desc())
         .first()
     )
 
     if existing_payment:
-        raw_response = existing_payment.raw_response or {}
+        if order.status != "pending":
+            return jsonify({
+                "status": "error",
+                "message": "Order sudah ditutup sementara sesi gateway masih tercatat",
+                "order_status": order.status,
+            }), 409
+        if existing_payment.amount != order.total:
+            return jsonify({
+                "status": "error",
+                "message": "Nominal sesi pembayaran tidak sesuai total order",
+            }), 409
+        if not payment_has_complete_reservations(order, existing_payment):
+            return jsonify({
+                "status": "error",
+                "message": "Reservasi sesi pembayaran tidak lengkap; perlu rekonsiliasi",
+            }), 409
 
+        response = existing_payment.raw_response or {}
+        session_state = response.get("session_state")
+        if order.expired_at and order.expired_at < datetime.utcnow():
+            return jsonify({
+                "status": "pending",
+                "message": (
+                    "Status sesi pembayaran sedang diverifikasi. "
+                    "Reservasi tetap ditahan sampai status gateway diketahui."
+                ),
+                "data": {"payment": existing_payment.to_dict()},
+            }), 202
+        if response.get("token") or response.get("redirect_url"):
+            return jsonify({
+                "status": "success",
+                "message": "Payment untuk order ini sudah dibuat",
+                "data": {
+                    "payment": existing_payment.to_dict(),
+                    "snap_token": response.get("token"),
+                    "redirect_url": response.get("redirect_url"),
+                },
+            }), 200
+        if session_state in ("creating", "unknown", "gateway_pending"):
+            return jsonify({
+                "status": "pending",
+                "message": (
+                    "Status sesi pembayaran sedang diverifikasi. "
+                    "Reservasi tetap ditahan sampai status gateway diketahui."
+                ),
+                "data": {"payment": existing_payment.to_dict()},
+            }), 202
+        return jsonify({
+            "status": "pending",
+            "message": "Sesi gateway belum tersimpan dan sedang direkonsiliasi",
+            "data": {"payment": existing_payment.to_dict()},
+        }), 202
+
+    if (
+        order.status == "paid"
+        and internal_payment
+        and internal_payment.paid_at is not None
+        and order.total == 0
+    ):
         return jsonify({
             "status": "success",
-            "message": "Payment untuk order ini sudah dibuat",
+            "message": "Order gratis sudah dikonfirmasi",
             "data": {
-                "payment": existing_payment.to_dict(),
-                "snap_token": raw_response.get("token"),
-                "redirect_url": raw_response.get("redirect_url")
-            }
+                "payment": internal_payment.to_dict(),
+                "snap_token": None,
+                "redirect_url": None,
+                "free_order": True,
+            },
         }), 200
 
-    user = order.user
+    if any(
+        payment.status == "success" or payment.paid_at is not None
+        for payment in payment_history
+    ):
+        return jsonify({
+            "status": "error",
+            "message": "Order sudah memiliki pembayaran berhasil",
+            "order_status": order.status,
+        }), 409
 
+    retryable_terminal = (
+        order.status in ("expired", "cancelled")
+        and bool(payment_history)
+        and payment_history[-1].status in ("failed", "expired")
+    )
+    if order.status != "pending" and not retryable_terminal:
+        return jsonify({
+            "status": "error",
+            "message": "Order tidak dapat dibayar",
+            "order_status": order.status,
+        }), 400
+    if (
+        not retryable_terminal
+        and order.expired_at
+        and order.expired_at < datetime.utcnow()
+    ):
+        order.status = "expired"
+        db.session.commit()
+        return jsonify({
+            "status": "error",
+            "message": "Order sudah kedaluwarsa",
+            "order_status": "expired",
+        }), 409
+    if order.total is None or order.total < 0:
+        return jsonify({
+            "status": "error",
+            "message": "Total order tidak valid",
+        }), 400
+    if Decimal(str(order.total)) != Decimal(str(order.total)).to_integral_value():
+        return jsonify({
+            "status": "error",
+            "message": (
+                "Nominal order lama memiliki pecahan rupiah dan tidak dapat "
+                "dikirim ke Midtrans tanpa rekonsiliasi"
+            ),
+        }), 409
+
+    user = order.user
     if not user:
         return jsonify({
             "status": "error",
-            "message": "User pemilik order tidak ditemukan"
+            "message": "User pemilik order tidak ditemukan",
         }), 404
+
+    if order.total == 0:
+        payment = Payment(
+            order_id=order.id,
+            provider="internal",
+            status="success",
+            amount=Decimal("0"),
+            transaction_id=f"FREE-{order.id}",
+            paid_at=datetime.utcnow(),
+        )
+        try:
+            if retryable_terminal:
+                order.expired_at = datetime.utcnow() + timedelta(minutes=15)
+            for previous_payment in payment_history:
+                if previous_payment.status in ("failed", "expired"):
+                    release_payment_reservations(order.id, previous_payment.id)
+            db.session.add(payment)
+            db.session.flush()
+            reserve_payment_inventory(order, payment)
+            valid, reason = confirm_payment_reservations(order, payment)
+            if not valid:
+                raise ValueError(f"Order gratis tidak dapat dikonfirmasi: {reason}")
+            order.status = "paid"
+            owner_name = (
+                getattr(user, "full_name", None)
+                or getattr(user, "name", None)
+            )
+            generated_tickets = generate_tickets_for_order(order, owner_name)
+            db.session.commit()
+        except ValueError as error:
+            db.session.rollback()
+            return jsonify({
+                "status": "error",
+                "message": str(error),
+            }), 409
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception("Gagal menyelesaikan order gratis")
+            return jsonify({
+                "status": "error",
+                "message": "Gagal menyelesaikan order gratis",
+            }), 500
+
+        safe_notify(notify_payment_success, order, payment)
+        if generated_tickets:
+            safe_notify(notify_tickets_issued, order, generated_tickets)
+        return jsonify({
+            "status": "success",
+            "message": "Order gratis berhasil dikonfirmasi",
+            "data": {
+                "payment": payment.to_dict(),
+                "snap_token": None,
+                "redirect_url": None,
+                "free_order": True,
+            },
+        }), 201
 
     customer = {
         "first_name": (
@@ -457,51 +1013,156 @@ def create_payment():
         ),
         "last_name": "",
         "email": getattr(user, "email", None),
-        "phone": getattr(user, "phone", None)
+        "phone": getattr(user, "phone", None),
+    }
+
+    payment_started_at = datetime.utcnow()
+    payment_expires_at = (
+        payment_started_at + timedelta(minutes=15)
+        if retryable_terminal or order.expired_at is None
+        else order.expired_at
+    )
+    expiry_minutes = int(
+        (payment_expires_at - payment_started_at).total_seconds() // 60
+    )
+    if expiry_minutes < 1:
+        return jsonify({
+            "status": "error",
+            "message": (
+                "Sisa waktu order kurang dari satu menit; "
+                "buat order baru sebelum memulai pembayaran"
+            ),
+            "order_status": order.status,
+        }), 409
+    payment_expiry = {
+        "start_time": datetime.now(
+            timezone(timedelta(hours=7))
+        ).strftime("%Y-%m-%d %H:%M:%S %z"),
+        "unit": "minute",
+        "duration": expiry_minutes,
     }
 
     payment = Payment(
         order_id=order.id,
         provider="midtrans",
         status="pending",
-        amount=order.total
+        amount=order.total,
     )
-
     try:
+        for previous_payment in payment_history:
+            if previous_payment.status in ("failed", "expired"):
+                release_payment_reservations(order.id, previous_payment.id)
+
         db.session.add(payment)
         db.session.flush()
-
-        transaction = create_snap_transaction(
-            order_id=order.order_number,
-            gross_amount=order.total,
-            customer=customer
-        )
-
-        payment.raw_response = transaction
-        payment.transaction_id = None
-
+        payment.gateway_order_id = f"GS-{payment.id}"
+        payment.raw_response = {"session_state": "creating"}
+        order.status = "pending"
+        order.expired_at = payment_expires_at
+        reserve_payment_inventory(order, payment)
         db.session.commit()
-
-    except Exception:
+    except ValueError as error:
         db.session.rollback()
-
-        current_app.logger.exception(
-            "Gagal membuat transaksi Midtrans"
-        )
-
         return jsonify({
             "status": "error",
-            "message": "Gagal membuat transaksi Midtrans"
+            "message": str(error),
+        }), 409
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "Gagal menyimpan Payment dan reservasi sebelum request Midtrans"
+        )
+        return jsonify({
+            "status": "error",
+            "message": "Gagal menyiapkan sesi pembayaran",
         }), 500
+
+    try:
+        transaction = create_snap_transaction(
+            order_id=payment.gateway_order_id,
+            gross_amount=order.total,
+            customer=customer,
+            expiry=payment_expiry,
+        )
+        if not isinstance(transaction, dict) or not (
+            transaction.get("token") or transaction.get("redirect_url")
+        ):
+            raise RuntimeError("Midtrans tidak mengembalikan token/link sesi")
+    except Exception as error:
+        try:
+            durable_payment = db.session.get(Payment, payment.id)
+            if durable_payment:
+                _merge_payment_response(durable_payment, "session_state", "unknown")
+                _merge_payment_response(
+                    durable_payment,
+                    "session_error_type",
+                    type(error).__name__,
+                )
+                db.session.commit()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception(
+                "Gagal menyimpan status hasil request Midtrans yang tidak diketahui"
+            )
+        current_app.logger.warning(
+            "Hasil pembuatan sesi Midtrans tidak diketahui untuk payment %s (%s)",
+            payment.id,
+            type(error).__name__,
+        )
+        return jsonify({
+            "status": "pending",
+            "message": (
+                "Hasil pembuatan sesi belum dapat dipastikan. "
+                "Reservasi dipertahankan dan sesi akan direkonsiliasi."
+            ),
+            "data": {"payment": payment.to_dict()},
+        }), 202
+
+    try:
+        durable_payment = (
+            Payment.query
+            .filter_by(id=payment.id)
+            .with_for_update()
+            .first()
+        )
+        if not durable_payment:
+            raise RuntimeError("Payment hilang setelah sesi gateway dibuat")
+        existing_response = durable_payment.raw_response
+        if not isinstance(existing_response, dict):
+            existing_response = {}
+        durable_payment.raw_response = {
+            **existing_response,
+            **transaction,
+            "session_state": (
+                "settled"
+                if durable_payment.status == "success"
+                else "ready"
+            ),
+        }
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "Sesi Midtrans dibuat tetapi response gagal disimpan untuk payment %s",
+            payment.id,
+        )
+        return jsonify({
+            "status": "pending",
+            "message": (
+                "Sesi gateway sudah dibuat tetapi belum tersimpan. "
+                "Reservasi dipertahankan untuk rekonsiliasi."
+            ),
+            "data": {"payment": payment.to_dict()},
+        }), 202
 
     return jsonify({
         "status": "success",
         "message": "Payment berhasil dibuat",
         "data": {
-            "payment": payment.to_dict(),
+            "payment": durable_payment.to_dict(),
             "snap_token": transaction.get("token"),
-            "redirect_url": transaction.get("redirect_url")
-        }
+            "redirect_url": transaction.get("redirect_url"),
+        },
     }), 201
 
 
@@ -564,132 +1225,160 @@ def payment_notification():
             "message": "Signature notification tidak valid"
         }), 403
 
-    order = Order.query.filter_by(
-        order_number=order_number
-    ).first()
-
-    if not order:
-        return jsonify({
-            "status": "error",
-            "message": "Order tidak ditemukan"
-        }), 404
-
     try:
-        from decimal import Decimal, InvalidOperation
-
         notification_amount = Decimal(str(gross_amount))
-        order_amount = Decimal(str(order.total))
-
     except (InvalidOperation, TypeError, ValueError):
         return jsonify({
             "status": "error",
             "message": "Gross amount tidak valid"
         }), 400
 
-    if notification_amount != order_amount:
-        return jsonify({
-            "status": "error",
-            "message": "Gross amount tidak sesuai dengan order"
-        }), 400
-
-    payment = (
+    payment_candidate = (
         Payment.query
         .filter_by(
-            order_id=order.id,
-            provider="midtrans"
+            gateway_order_id=str(order_number),
+            provider="midtrans",
         )
-        .order_by(Payment.id.desc())
         .first()
     )
+    if payment_candidate is None:
+        legacy_order = Order.query.filter_by(
+            order_number=str(order_number)
+        ).first()
+        legacy_candidates = []
+        if legacy_order:
+            legacy_candidates = (
+                Payment.query
+                .filter_by(
+                    order_id=legacy_order.id,
+                    provider="midtrans",
+                    gateway_order_id=None,
+                    amount=notification_amount,
+                )
+                .order_by(Payment.id.asc())
+                .with_for_update()
+                .all()
+            )
+        if len(legacy_candidates) == 1:
+            payment_candidate = legacy_candidates[0]
+        else:
+            try:
+                _record_reconciliation_event(
+                    (
+                        "legacy_callback_ambiguous"
+                        if legacy_candidates
+                        else "payment_callback_unmatched"
+                    ),
+                    data=data,
+                    order=legacy_order,
+                    gateway_order_id=str(order_number),
+                    gross_amount=notification_amount,
+                    details={
+                        "candidate_count": len(legacy_candidates),
+                        "status_code": str(status_code),
+                    },
+                )
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                current_app.logger.exception(
+                    "Gagal menyimpan callback Midtrans yang tidak dapat dicocokkan"
+                )
+                return jsonify({
+                    "status": "error",
+                    "message": "Callback belum dapat dicatat untuk rekonsiliasi",
+                }), 500
+            return jsonify({
+                "status": "pending",
+                "message": "Callback dicatat untuk rekonsiliasi manual",
+            }), 202
 
-    if not payment:
+    order = (
+        Order.query
+        .filter_by(id=payment_candidate.order_id)
+        .with_for_update()
+        .first()
+    )
+    payment = (
+        Payment.query
+        .filter_by(id=payment_candidate.id)
+        .with_for_update()
+        .first()
+    )
+    if not order or not payment:
         return jsonify({
             "status": "error",
-            "message": "Payment tidak ditemukan"
+            "message": "Order atau payment tidak ditemukan"
         }), 404
 
-    transaction_status = data.get("transaction_status")
-    fraud_status = data.get("fraud_status")
-
-    payment.raw_response = data
+    if notification_amount != Decimal(str(payment.amount)):
+        try:
+            _record_reconciliation_event(
+                "callback_amount_mismatch",
+                data=data,
+                order=order,
+                payment=payment,
+                gross_amount=notification_amount,
+            )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception(
+                "Gagal mencatat callback dengan nominal berbeda"
+            )
+            return jsonify({
+                "status": "error",
+                "message": "Callback belum dapat dicatat",
+            }), 500
+        return jsonify({
+            "status": "pending",
+            "message": "Nominal callback berbeda; pembayaran ditahan untuk rekonsiliasi",
+        }), 202
 
     transaction_id = data.get("transaction_id")
-
-    if transaction_id:
-        payment.transaction_id = transaction_id
-
-    payment_method = map_payment_method(
-        data.get("payment_type")
-    )
-
-    if payment_method:
-        payment.payment_method = payment_method
-
-    payment_success = (
-        transaction_status == "settlement"
-        or (
-            transaction_status == "capture"
-            and fraud_status == "accept"
-        )
-    )
-
-    previous_order_status = order.status
-    became_paid = False
-    generated_tickets = []
+    if (
+        payment.transaction_id
+        and transaction_id
+        and payment.transaction_id != transaction_id
+    ):
+        try:
+            _record_reconciliation_event(
+                "callback_transaction_id_mismatch",
+                data=data,
+                order=order,
+                payment=payment,
+                gross_amount=notification_amount,
+            )
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception(
+                "Gagal mencatat transaction ID callback yang berbeda"
+            )
+            return jsonify({
+                "status": "error",
+                "message": "Callback belum dapat dicatat",
+            }), 500
+        return jsonify({
+            "status": "pending",
+            "message": "Transaction ID berbeda; callback ditahan untuk rekonsiliasi",
+        }), 202
 
     try:
-        if payment_success:
-            if payment.status != "success":
-                payment.status = "success"
-                payment.paid_at = datetime.utcnow()
-                order.status = "paid"
-                became_paid = previous_order_status != "paid"
-
-                existing_ticket = (
-                    Ticket.query
-                    .join(Ticket.order_item)
-                    .filter(
-                        Ticket.order_item.has(
-                            order_id=order.id
-                        )
-                    )
-                    .first()
-                )
-
-                if not existing_ticket:
-                    owner_name = None
-
-                    if order.user:
-                        owner_name = (
-                            getattr(order.user, "full_name", None)
-                            or getattr(order.user, "name", None)
-                        )
-
-                    generated_tickets = generate_tickets_for_order(
-                        order=order,
-                        owner_name=owner_name
-                    )
-
-        elif transaction_status == "pending":
-            if payment.status not in ("success", "expired", "failed"):
-                payment.status = "pending"
-                if order.status != "paid":
-                    order.status = "pending"
-
-        elif transaction_status == "expire":
-            if payment.status != "success":
-                payment.status = "expired"
-                if order.status != "paid":
-                    order.status = "expired"
-
-        elif transaction_status in ("deny", "cancel"):
-            if payment.status != "success":
-                payment.status = "failed"
-                if order.status != "paid":
-                    order.status = "cancelled"
-
+        recognized, generated_tickets, became_paid = _apply_gateway_status(
+            order,
+            payment,
+            data,
+        )
+        if not recognized:
+            _record_reconciliation_event(
+                "unsupported_gateway_status",
+                data=data,
+                order=order,
+                payment=payment,
+                gross_amount=notification_amount,
+            )
         db.session.commit()
-
     except Exception:
         db.session.rollback()
 
@@ -699,19 +1388,23 @@ def payment_notification():
 
         return jsonify({
             "status": "error",
-            "message": "Gagal memproses notification payment"
+            "message": "Gagal memproses notification payment",
         }), 500
 
-    if payment_success:
-        if became_paid:
-            safe_notify(notify_payment_success, order, payment)
+    if became_paid:
+        safe_notify(notify_payment_success, order, payment)
 
-        if generated_tickets:
-            safe_notify(notify_tickets_issued, order, generated_tickets)
+    if generated_tickets:
+        safe_notify(notify_tickets_issued, order, generated_tickets)
 
+    if not recognized:
+        return jsonify({
+            "status": "pending",
+            "message": "Status callback tidak dikenali; dicatat untuk rekonsiliasi",
+        }), 202
     return jsonify({
         "status": "success",
-        "message": "Notification berhasil diproses"
+        "message": "Notification berhasil diproses",
     }), 200
 
 
@@ -766,10 +1459,20 @@ def transaction_status():
             "message": "Anda tidak memiliki order ini"
         }), 403
 
+    payment = (
+        Payment.query
+        .filter_by(order_id=order.id, provider="midtrans")
+        .order_by(Payment.id.desc())
+        .first()
+    )
+    gateway_order_id = (
+        payment.gateway_order_id
+        if payment and payment.gateway_order_id
+        else order.order_number
+    )
+
     try:
-        result = get_transaction_status(
-            order.order_number
-        )
+        result = get_transaction_status(gateway_order_id)
 
     except Exception:
         current_app.logger.exception(
@@ -787,6 +1490,188 @@ def transaction_status():
             "order": order.to_dict(),
             "midtrans": result
         }
+    }), 200
+
+
+@jwt_required()
+def reconcile_pending_payments():
+    if get_jwt().get("role") not in ("super_admin", "superadmin"):
+        return jsonify({
+            "status": "error",
+            "message": "Hanya Super Admin yang dapat menjalankan rekonsiliasi",
+        }), 403
+
+    now = datetime.utcnow()
+    payments = (
+        Payment.query
+        .filter_by(provider="midtrans", status="pending")
+        .order_by(Payment.created_at.asc(), Payment.id.asc())
+        .limit(200)
+        .all()
+    )
+    results = {
+        "checked": 0,
+        "updated": 0,
+        "pending": 0,
+        "unresolved": 0,
+    }
+
+    for candidate in payments:
+        raw_response = candidate.raw_response or {}
+        state = raw_response.get("session_state") if isinstance(raw_response, dict) else None
+        is_expired_locally = bool(
+            candidate.order
+            and candidate.order.expired_at
+            and candidate.order.expired_at < now
+        )
+        is_stale = bool(
+            candidate.created_at
+            and candidate.created_at < now - timedelta(seconds=60)
+        )
+        if state not in ("creating", "unknown", "gateway_pending") and not (
+            is_stale or is_expired_locally
+        ):
+            continue
+
+        results["checked"] += 1
+        gateway_order_id = (
+            candidate.gateway_order_id
+            or candidate.order.order_number
+        )
+        try:
+            gateway_data = get_transaction_status(gateway_order_id)
+        except Exception as error:
+            try:
+                _record_reconciliation_event(
+                    "gateway_status_unknown",
+                    order=candidate.order,
+                    payment=candidate,
+                    gateway_order_id=gateway_order_id,
+                    details={"exception_type": type(error).__name__},
+                )
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                current_app.logger.exception(
+                    "Gagal mencatat status gateway yang tidak diketahui"
+                )
+            results["unresolved"] += 1
+            continue
+
+        if not isinstance(gateway_data, dict):
+            _record_reconciliation_event(
+                "gateway_status_invalid",
+                order=candidate.order,
+                payment=candidate,
+                gateway_order_id=gateway_order_id,
+            )
+            db.session.commit()
+            results["unresolved"] += 1
+            continue
+
+        expected_amount = Decimal(str(candidate.amount))
+        try:
+            actual_amount = Decimal(str(gateway_data.get("gross_amount")))
+        except (InvalidOperation, TypeError, ValueError):
+            actual_amount = None
+
+        if (
+            gateway_data.get("order_id") != gateway_order_id
+            or actual_amount != expected_amount
+        ):
+            _record_reconciliation_event(
+                "gateway_status_mismatch",
+                data=gateway_data,
+                order=candidate.order,
+                payment=candidate,
+                gateway_order_id=gateway_order_id,
+                gross_amount=actual_amount,
+            )
+            db.session.commit()
+            results["unresolved"] += 1
+            continue
+
+        order = (
+            Order.query
+            .filter_by(id=candidate.order_id)
+            .with_for_update()
+            .first()
+        )
+        payment = (
+            Payment.query
+            .filter_by(id=candidate.id)
+            .with_for_update()
+            .first()
+        )
+        if not order or not payment or payment.status != "pending":
+            db.session.rollback()
+            continue
+
+        try:
+            recognized, generated_tickets, became_paid = _apply_gateway_status(
+                order,
+                payment,
+                gateway_data,
+            )
+            if not recognized:
+                _record_reconciliation_event(
+                    "unsupported_gateway_status",
+                    data=gateway_data,
+                    order=order,
+                    payment=payment,
+                    gross_amount=actual_amount,
+                )
+                results["unresolved"] += 1
+            else:
+                _record_reconciliation_event(
+                    "gateway_status_reconciled",
+                    data=gateway_data,
+                    order=order,
+                    payment=payment,
+                    gross_amount=actual_amount,
+                )
+                results["updated"] += 1
+                if gateway_data.get("transaction_status") == "pending":
+                    results["pending"] += 1
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception(
+                "Gagal menerapkan hasil rekonsiliasi payment %s",
+                candidate.id,
+            )
+            results["unresolved"] += 1
+            continue
+
+        if became_paid:
+            safe_notify(notify_payment_success, order, payment)
+        if generated_tickets:
+            safe_notify(notify_tickets_issued, order, generated_tickets)
+
+    return jsonify({
+        "status": "success",
+        "message": "Rekonsiliasi pembayaran selesai",
+        "data": results,
+    }), 200
+
+
+@jwt_required()
+def get_payment_reconciliation_events():
+    if get_jwt().get("role") not in ("super_admin", "superadmin"):
+        return jsonify({
+            "status": "error",
+            "message": "Hanya Super Admin yang dapat melihat rekonsiliasi",
+        }), 403
+
+    events = (
+        PaymentReconciliationEvent.query
+        .order_by(PaymentReconciliationEvent.id.desc())
+        .limit(100)
+        .all()
+    )
+    return jsonify({
+        "status": "success",
+        "data": [event.to_dict() for event in events],
     }), 200
 
 

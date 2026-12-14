@@ -5,7 +5,8 @@ from app.controllers.voucher_controller import (
     get_vouchers,
     get_voucher,
     update_voucher,
-    delete_voucher
+    delete_voucher,
+    set_voucher_status,
 )
 
 from app.middleware.auth_middleware import jwt_auth_required
@@ -88,6 +89,19 @@ def store():
 def update(id):
 
     return update_voucher(id)
+
+
+@voucher_bp.route(
+    "/<int:id>/status",
+    methods=["PATCH"]
+)
+@jwt_auth_required
+@role_required(
+    "super_admin",
+    "event_manager"
+)
+def update_status(id):
+    return set_voucher_status(id)
 
 
 # ==========================

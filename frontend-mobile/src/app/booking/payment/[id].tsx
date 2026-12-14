@@ -67,6 +67,11 @@ export default function PaymentScreen() {
 
         const session = await createPayment(orderId);
         if (cancelled) return;
+        if (session.freeOrder) {
+          doneRef.current = true;
+          router.replace(`/booking/confirmed/${orderId}` as Href);
+          return;
+        }
         if (!session.redirectUrl) {
           throw new Error("Link pembayaran tidak tersedia");
         }

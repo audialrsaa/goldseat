@@ -1,4 +1,5 @@
 from app.extensions import db
+from sqlalchemy import CheckConstraint, UniqueConstraint
 
 
 class VoucherClaim(db.Model):
@@ -7,6 +8,17 @@ class VoucherClaim(db.Model):
     __table_args__ = (
         db.Index("idx_voucher_claims_user_id", "user_id"),
         db.Index("idx_voucher_claims_voucher_id", "voucher_id"),
+        db.Index("idx_voucher_claims_order_id", "order_id"),
+        db.Index("idx_voucher_claims_payment_id", "payment_id"),
+        UniqueConstraint(
+            "voucher_id",
+            "order_id",
+            name="uq_voucher_claims_voucher_order",
+        ),
+        CheckConstraint(
+            "status IN ('reserved', 'redeemed', 'released', 'legacy')",
+            name="ck_voucher_claims_status",
+        ),
     )
 
     # =========================================================
@@ -34,8 +46,27 @@ class VoucherClaim(db.Model):
 
     user_id = db.Column(
         db.BigInteger,
-        db.ForeignKey("users.id"),
-        nullable=False
+        db.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True
+    )
+
+    order_id = db.Column(
+        db.BigInteger,
+        db.ForeignKey("orders.id"),
+        nullable=True
+    )
+
+    payment_id = db.Column(
+        db.BigInteger,
+        db.ForeignKey("payments.id"),
+        nullable=True
+    )
+
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default="legacy",
+        server_default="legacy"
     )
 
     # =========================================================
@@ -70,8 +101,7 @@ class VoucherClaim(db.Model):
         "Voucher",
         backref=db.backref(
             "claims",
-            lazy=True,
-            cascade="all, delete-orphan"
+            lazy=True
         )
     )
 
@@ -79,9 +109,18 @@ class VoucherClaim(db.Model):
         "User",
         backref=db.backref(
             "voucher_claims",
-            lazy=True,
-            cascade="all, delete-orphan"
+            lazy=True
         )
+    )
+
+    order = db.relationship(
+        "Order",
+        backref=db.backref("voucher_claims", lazy=True),
+    )
+
+    payment = db.relationship(
+        "Payment",
+        backref=db.backref("voucher_claims", lazy=True),
     )
 
     # =========================================================
@@ -96,6 +135,12 @@ class VoucherClaim(db.Model):
             "voucher_id": self.voucher_id,
 
             "user_id": self.user_id,
+
+            "order_id": self.order_id,
+
+            "payment_id": self.payment_id,
+
+            "status": self.status,
 
             "used_at": (
                 self.used_at.isoformat()

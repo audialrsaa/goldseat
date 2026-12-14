@@ -146,6 +146,11 @@ function UserOrdersContent() {
                     Channel: {order.channel || "online"} · Item:{" "}
                     {Array.isArray(order.items) ? order.items.length : 0}
                   </p>
+                  {order.late_settlement && (
+                    <p className="mt-2 text-xs text-amber-300">
+                      Pembayaran terdeteksi setelah pesanan berakhir. Hubungi dukungan untuk rekonsiliasi.
+                    </p>
+                  )}
                 </div>
 
                 <div className="text-left sm:text-right">

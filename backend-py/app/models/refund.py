@@ -6,6 +6,7 @@ class Refund(db.Model):
 
     __table_args__ = (
         db.Index("idx_refunds_order_id", "order_id"),
+        db.Index("idx_refunds_payment_id", "payment_id"),
         db.Index("idx_refunds_processed_by", "processed_by"),
         db.Index("idx_refunds_requested_by", "requested_by"),
     )
@@ -27,6 +28,12 @@ class Refund(db.Model):
         db.BigInteger,
         db.ForeignKey("orders.id"),
         nullable=False
+    )
+
+    payment_id = db.Column(
+        db.BigInteger,
+        db.ForeignKey("payments.id"),
+        nullable=True,
     )
 
     # ==========================
@@ -120,6 +127,11 @@ class Refund(db.Model):
         backref="refunds"
     )
 
+    payment = db.relationship(
+        "Payment",
+        backref="refunds",
+    )
+
     requester = db.relationship(
         "User",
         foreign_keys=[requested_by],
@@ -142,6 +154,8 @@ class Refund(db.Model):
             "id": self.id,
 
             "order_id": self.order_id,
+
+            "payment_id": self.payment_id,
 
             "requested_by": self.requested_by,
 

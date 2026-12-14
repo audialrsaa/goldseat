@@ -7,6 +7,8 @@ export type TicketCategory = {
   price: number;
   stock: number;
   sold: number;
+  reserved?: number;
+  available?: number;
   active: boolean;
   sale_start_at: string | null;
   sale_end_at: string | null;

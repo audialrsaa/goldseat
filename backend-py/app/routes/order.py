@@ -5,6 +5,8 @@ from app.controllers.order_controller import (
     get_my_orders,
     get_order,
     create_order,
+    apply_order_voucher,
+    remove_order_voucher,
     cancel_order,
     update_order,
     delete_order,
@@ -34,6 +36,18 @@ order_bp.add_url_rule(
     "/<int:id>",
     view_func=get_order,
     methods=["GET"],
+)
+
+order_bp.add_url_rule(
+    "/<int:id>/voucher",
+    view_func=apply_order_voucher,
+    methods=["POST"],
+)
+
+order_bp.add_url_rule(
+    "/<int:id>/voucher",
+    view_func=remove_order_voucher,
+    methods=["DELETE"],
 )
 
 order_bp.add_url_rule(

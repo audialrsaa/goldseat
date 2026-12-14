@@ -90,6 +90,9 @@ export default function BookingNotConfirmedScreen() {
 
   const { order, event } = summary;
   const reason = REASONS[order.status] ?? "Pembayaran tidak berhasil";
+  const subtitle = order.late_settlement
+    ? "Midtrans mengonfirmasi pembayaran setelah pesanan berakhir dan kuota dilepas. Pesanan tidak diaktifkan otomatis. Hubungi dukungan untuk rekonsiliasi atau pengajuan refund."
+    : `${reason}. Pesanan ini tidak bisa dilanjutkan, tapi kamu bisa memesan ulang selama tiket masih tersedia.`;
 
   const handleReorder = () => {
     if (event) {
@@ -112,9 +115,13 @@ export default function BookingNotConfirmedScreen() {
             <Ionicons name="close" size={42} color={COLORS.white} />
           </Animated.View>
 
-          <Text style={styles.title}>Pesanan Tidak Berhasil</Text>
+          <Text style={styles.title}>
+            {order.late_settlement
+              ? "Pembayaran Perlu Rekonsiliasi"
+              : "Pesanan Tidak Berhasil"}
+          </Text>
           <Text style={styles.subtitle}>
-            {reason}. Pesanan ini tidak bisa dilanjutkan, tapi kamu bisa memesan ulang selama tiket masih tersedia.
+            {subtitle}
           </Text>
         </View>
 
@@ -161,21 +168,23 @@ export default function BookingNotConfirmedScreen() {
           <Text style={styles.secondaryBtnText}>Ke Beranda</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={styles.primaryBtn}
-          activeOpacity={0.85}
-          onPress={handleReorder}
-        >
-          <LinearGradient
-            colors={[COLORS.primary, COLORS.primaryDark]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.primaryBtnGradient}
+        {!order.late_settlement && (
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            activeOpacity={0.85}
+            onPress={handleReorder}
           >
-            <Text style={styles.primaryBtnText}>Pesan Ulang</Text>
-            <Ionicons name="refresh" size={18} color={COLORS.white} />
-          </LinearGradient>
-        </TouchableOpacity>
+            <LinearGradient
+              colors={[COLORS.primary, COLORS.primaryDark]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.primaryBtnGradient}
+            >
+              <Text style={styles.primaryBtnText}>Pesan Ulang</Text>
+              <Ionicons name="refresh" size={18} color={COLORS.white} />
+            </LinearGradient>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );

@@ -24,6 +24,7 @@ from app.models.order import Order
 from app.models.order_item import OrderItem
 from app.models.payment import Payment
 from app.models.role import Role
+from app.models.refund import Refund
 from app.models.ticket import Ticket
 from app.models.ticket_category import TicketCategory
 from app.models.user import User
@@ -35,8 +36,12 @@ with patch("supabase.create_client", return_value=MagicMock()):
 from app.routes.notification import notification_bp
 from app.routes.order import order_bp
 from app.routes.payment import payment_bp
+from app.routes.refund import refund_bp
 from app.routes.ticket import ticket_bp
+from app.routes.user import user_bp
 from app.services import notification_service
+from app.controllers.order_item_controller import recalculate_order_total
+from app.services.reservation_service import reserve_payment_inventory
 from app.utils.event_time import JAKARTA_TIMEZONE
 
 
@@ -69,8 +74,10 @@ class NotificationSystemTests(unittest.TestCase):
         cls.app.register_blueprint(notification_bp, url_prefix="/api/notifications")
         cls.app.register_blueprint(event_bp, url_prefix="/api/events")
         cls.app.register_blueprint(payment_bp, url_prefix="/api/payments")
+        cls.app.register_blueprint(refund_bp, url_prefix="/api/refunds")
         cls.app.register_blueprint(ticket_bp, url_prefix="/api/tickets")
         cls.app.register_blueprint(order_bp, url_prefix="/api/orders")
+        cls.app.register_blueprint(user_bp, url_prefix="/api/admin/users")
 
     def setUp(self):
         self.ctx = self.app.app_context()
@@ -88,8 +95,16 @@ class NotificationSystemTests(unittest.TestCase):
     def _seed_base_data(self):
         self.role_admin = Role(id=1, name="super_admin", description="Admin")
         self.role_manager = Role(id=2, name="event_manager", description="Manager")
+        self.role_cashier = Role(id=3, name="cashier", description="Cashier")
+        self.role_checkin = Role(id=4, name="checkin_staff", description="Check-in")
         self.role_user = Role(id=5, name="user", description="Customer")
-        db.session.add_all([self.role_admin, self.role_manager, self.role_user])
+        db.session.add_all([
+            self.role_admin,
+            self.role_manager,
+            self.role_cashier,
+            self.role_checkin,
+            self.role_user,
+        ])
         db.session.flush()
 
         self.admin = User(
@@ -105,6 +120,38 @@ class NotificationSystemTests(unittest.TestCase):
             role_id=self.role_manager.id,
             full_name="Manager GoldSeat",
             email="manager@test.dev",
+            password="hash",
+            status="active",
+        )
+        self.manager_b = User(
+            id=3,
+            role_id=self.role_manager.id,
+            full_name="Second Manager",
+            email="manager-b@test.dev",
+            password="hash",
+            status="active",
+        )
+        self.admin_b = User(
+            id=22,
+            role_id=self.role_admin.id,
+            full_name="Second Admin",
+            email="admin-b@test.dev",
+            password="hash",
+            status="active",
+        )
+        self.cashier = User(
+            id=20,
+            role_id=self.role_cashier.id,
+            full_name="Cashier GoldSeat",
+            email="cashier@test.dev",
+            password="hash",
+            status="active",
+        )
+        self.checkin_staff = User(
+            id=21,
+            role_id=self.role_checkin.id,
+            full_name="Check-in GoldSeat",
+            email="checkin@test.dev",
             password="hash",
             status="active",
         )
@@ -133,7 +180,17 @@ class NotificationSystemTests(unittest.TestCase):
             status="inactive",
         )
         db.session.add_all(
-            [self.admin, self.manager, self.user_a, self.user_b, self.inactive_user]
+            [
+                self.admin,
+                self.admin_b,
+                self.manager,
+                self.manager_b,
+                self.cashier,
+                self.checkin_staff,
+                self.user_a,
+                self.user_b,
+                self.inactive_user,
+            ]
         )
 
         self.artist = Artist(id=1, name="aespa")
@@ -164,6 +221,34 @@ class NotificationSystemTests(unittest.TestCase):
     def _auth_header(self, token):
         return {"Authorization": f"Bearer {token}"}
 
+    def _create_refund_fixture(self, order_number):
+        order = Order(
+            user_id=self.user_a.id,
+            order_number=order_number,
+            status="paid",
+            total=500000,
+        )
+        db.session.add(order)
+        db.session.flush()
+        payment = Payment(
+            order_id=order.id,
+            provider="midtrans",
+            status="success",
+            transaction_id=f"midtrans-{order_number}",
+            amount=500000,
+        )
+        refund = Refund(
+            order_id=order.id,
+            requested_by=self.user_a.id,
+            reason="Event refund",
+            amount=500000,
+            status="requested",
+            refund_method="original_payment",
+        )
+        db.session.add_all([payment, refund])
+        db.session.commit()
+        return order, refund
+
     # =========================================================
     # 1. JWT AUTHENTICATION & ISOLATION TESTS
     # =========================================================
@@ -180,6 +265,35 @@ class NotificationSystemTests(unittest.TestCase):
             self.client.patch("/api/notifications/read-all").status_code, 401
         )
         self.assertEqual(self.client.delete("/api/notifications/1").status_code, 401)
+
+    def test_delete_user_removes_only_their_notifications(self):
+        target_notification = notification_service.create_notification(
+            user_id=self.inactive_user.id,
+            notif_type=notification_service.NOTIFICATION_TYPE_NEW_EVENT,
+            title="Target notification",
+            message="Belongs to deleted user",
+        )
+        other_notification = notification_service.create_notification(
+            user_id=self.user_b.id,
+            notif_type=notification_service.NOTIFICATION_TYPE_NEW_EVENT,
+            title="Other notification",
+            message="Belongs to another user",
+        )
+        target_notification_id = target_notification.id
+        other_notification_id = other_notification.id
+
+        response = self.client.delete(
+            f"/api/admin/users/{self.inactive_user.id}",
+            headers=self._auth_header(self.token_admin),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(db.session.get(User, self.inactive_user.id))
+        self.assertIsNone(db.session.get(Notification, target_notification_id))
+        self.assertEqual(
+            db.session.get(Notification, other_notification_id).user_id,
+            self.user_b.id,
+        )
 
     def test_pagination_mark_read_delete_and_user_isolation(self):
         for idx in range(1, 5):
@@ -292,7 +406,7 @@ class NotificationSystemTests(unittest.TestCase):
         event_id = create_res.get_json()["data"]["id"]
         self.assertEqual(Notification.query.count(), 0)
 
-        # Publish event -> active customer users receive new_event once
+        # Publish event -> active customers and super admins receive new_event.
         pub_res = self.client.patch(
             f"/api/events/{event_id}/publish",
             json={"publish_status": "published"},
@@ -303,7 +417,16 @@ class NotificationSystemTests(unittest.TestCase):
         new_event_notifs = Notification.query.filter_by(type="new_event").all()
         self.assertEqual(
             sorted(n.user_id for n in new_event_notifs),
-            [self.user_a.id, self.user_b.id],
+            sorted([
+                self.admin.id,
+                self.admin_b.id,
+                self.user_a.id,
+                self.user_b.id,
+            ]),
+        )
+        self.assertNotIn(
+            self.manager.id,
+            [n.user_id for n in new_event_notifs],
         )
 
         # Publishing again or unpublishing & republishing must NOT duplicate new_event
@@ -317,7 +440,7 @@ class NotificationSystemTests(unittest.TestCase):
             json={"publish_status": "published"},
             headers=self._auth_header(self.token_manager),
         )
-        self.assertEqual(Notification.query.filter_by(type="new_event").count(), 2)
+        self.assertEqual(Notification.query.filter_by(type="new_event").count(), 4)
 
         # Create ticket belonging ONLY to user_a for this event
         ticket_cat = TicketCategory(
@@ -358,19 +481,22 @@ class NotificationSystemTests(unittest.TestCase):
         db.session.add(ticket)
         db.session.commit()
 
-        # Updating published event -> sends event_updated ONLY to user_a (ticket holder), NOT duplicate new_event
+        # Updating a published event notifies its ticket holder and event owner.
         upd_res = self.client.put(
             f"/api/events/{event_id}",
             data={"start_time": "20:00"},
             headers=self._auth_header(self.token_manager),
         )
         self.assertEqual(upd_res.status_code, 200)
-        self.assertEqual(Notification.query.filter_by(type="new_event").count(), 2)
+        self.assertEqual(Notification.query.filter_by(type="new_event").count(), 4)
 
         updated_notifs = Notification.query.filter_by(type="event_updated").all()
-        self.assertEqual([n.user_id for n in updated_notifs], [self.user_a.id])
+        self.assertEqual(
+            sorted(n.user_id for n in updated_notifs),
+            [self.manager.id, self.user_a.id],
+        )
 
-        # Unpublishing published event -> sends event_cancelled ONLY to ticket holder user_a
+        # Unpublishing a published event notifies its ticket holder and event owner.
         cancel_res = self.client.patch(
             f"/api/events/{event_id}/publish",
             json={"publish_status": "unpublished"},
@@ -378,7 +504,142 @@ class NotificationSystemTests(unittest.TestCase):
         )
         self.assertEqual(cancel_res.status_code, 200)
         cancelled_notifs = Notification.query.filter_by(type="event_cancelled").all()
-        self.assertEqual([n.user_id for n in cancelled_notifs], [self.user_a.id])
+        self.assertEqual(
+            sorted(n.user_id for n in cancelled_notifs),
+            [self.manager.id, self.user_a.id],
+        )
+
+    def test_published_event_deletion_notifies_owner_before_event_is_removed(self):
+        event = Event(
+            artist_id=self.artist.id,
+            venue_id=self.venue.id,
+            category_id=self.category.id,
+            title="Deleted Published Event",
+            slug="deleted-published-event",
+            event_date=date(2026, 12, 28),
+            start_time=time(19, 0),
+            publish_status="published",
+            created_by=self.manager.id,
+        )
+        db.session.add(event)
+        db.session.commit()
+
+        response = self.client.delete(
+            f"/api/events/{event.id}",
+            headers=self._auth_header(self.token_manager),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(db.session.get(Event, event.id))
+        cancelled = Notification.query.filter_by(type="event_cancelled").all()
+        self.assertEqual(
+            [notification.user_id for notification in cancelled],
+            [self.manager.id],
+        )
+
+    def test_payment_success_notifies_admins_and_each_owning_manager_once_per_order(self):
+        event_specs = [
+            ("Manager Event One", "manager-event-one", self.manager.id),
+            ("Manager Event Two", "manager-event-two", self.manager.id),
+            ("Other Manager Event", "other-manager-event", self.manager_b.id),
+        ]
+        categories = []
+        for title, slug, owner_id in event_specs:
+            event = Event(
+                artist_id=self.artist.id,
+                venue_id=self.venue.id,
+                category_id=self.category.id,
+                title=title,
+                slug=slug,
+                event_date=date(2026, 12, 29),
+                start_time=time(19, 0),
+                publish_status="published",
+                created_by=owner_id,
+            )
+            db.session.add(event)
+            db.session.flush()
+            category = TicketCategory(
+                event_id=event.id,
+                name="General",
+                price=100000,
+                stock=20,
+            )
+            db.session.add(category)
+            categories.append(category)
+        db.session.flush()
+
+        order = Order(
+            user_id=self.user_a.id,
+            order_number="ORD-MULTI-EVENT",
+            status="paid",
+            total=300000,
+        )
+        db.session.add(order)
+        db.session.flush()
+        db.session.add_all([
+            OrderItem(
+                order_id=order.id,
+                ticket_category_id=category.id,
+                qty=1,
+                price=100000,
+            )
+            for category in categories
+        ])
+        payment = Payment(
+            order_id=order.id,
+            provider="midtrans",
+            status="success",
+            amount=300000,
+        )
+        db.session.add(payment)
+        db.session.commit()
+
+        notification_service.notify_payment_success(order, payment)
+        notification_service.notify_payment_success(order, payment)
+
+        payment_notifications = Notification.query.filter_by(
+            type="payment_success"
+        ).all()
+        self.assertEqual(
+            sorted(notification.user_id for notification in payment_notifications),
+            sorted([
+                self.user_a.id,
+                self.admin.id,
+                self.admin_b.id,
+                self.manager.id,
+                self.manager_b.id,
+            ]),
+        )
+        manager_notification = Notification.query.filter_by(
+            user_id=self.manager.id,
+            type="payment_success",
+        ).one()
+        self.assertEqual(
+            manager_notification.data["event_ids"],
+            sorted([categories[0].event_id, categories[1].event_id]),
+        )
+        other_manager_notification = Notification.query.filter_by(
+            user_id=self.manager_b.id,
+            type="payment_success",
+        ).one()
+        self.assertEqual(
+            other_manager_notification.data["event_ids"],
+            [categories[2].event_id],
+        )
+        self.assertEqual(
+            Notification.query.filter_by(
+                user_id=self.cashier.id,
+                type="payment_success",
+            ).count(),
+            0,
+        )
+        self.assertEqual(
+            Notification.query.filter_by(
+                user_id=self.checkin_staff.id,
+                type="payment_success",
+            ).count(),
+            0,
+        )
 
     # =========================================================
     # 3. PAYMENT SUCCESS & TICKET ISSUED + DUPLICATE WEBHOOK
@@ -424,13 +685,19 @@ class NotificationSystemTests(unittest.TestCase):
             qty=2,
             price=850000,
         )
+        db.session.add(order_item)
+        db.session.flush()
+        order = db.session.get(Order, order_id)
+        recalculate_order_total(order)
         payment = Payment(
             order_id=order_id,
             provider="midtrans",
             status="pending",
-            amount=1700000,
+            amount=order.total,
         )
-        db.session.add_all([order_item, payment])
+        db.session.add(payment)
+        db.session.flush()
+        reserve_payment_inventory(order, payment)
         db.session.commit()
 
         gross_amount = "1700000.00"
@@ -470,13 +737,48 @@ class NotificationSystemTests(unittest.TestCase):
         self.assertEqual(len(payment_notifs), 1)
         self.assertEqual(len(ticket_notifs), 1)
         self.assertEqual(ticket_notifs[0].data["ticket_count"], 2)
+        self.assertEqual(
+            sorted(
+                notification.user_id
+                for notification in Notification.query.filter_by(
+                    type="payment_success"
+                ).all()
+            ),
+            sorted([
+                self.user_a.id,
+                self.admin.id,
+                self.admin_b.id,
+                self.manager.id,
+            ]),
+        )
+        self.assertEqual(
+            Notification.query.filter_by(
+                user_id=self.manager_b.id,
+                type="payment_success",
+            ).count(),
+            0,
+        )
+        self.assertEqual(
+            Notification.query.filter_by(
+                user_id=self.cashier.id,
+                type="payment_success",
+            ).count(),
+            0,
+        )
+        self.assertEqual(
+            Notification.query.filter_by(
+                user_id=self.checkin_staff.id,
+                type="payment_success",
+            ).count(),
+            0,
+        )
 
         # Duplicate Midtrans webhook -> must NOT duplicate tickets or notifications
         res2 = self.client.post("/api/payments/notification", json=webhook_payload)
         self.assertEqual(res2.status_code, 200)
         self.assertEqual(Ticket.query.count(), 2)
         self.assertEqual(
-            Notification.query.filter_by(type="payment_success").count(), 1
+            Notification.query.filter_by(type="payment_success").count(), 4
         )
         self.assertEqual(
             Notification.query.filter_by(type="ticket_issued").count(), 1
@@ -513,9 +815,15 @@ class NotificationSystemTests(unittest.TestCase):
         db.session.add(
             OrderItem(order_id=order.id, ticket_category_id=cat.id, qty=1, price=500000)
         )
-        db.session.add(
-            Payment(order_id=order.id, provider="midtrans", status="pending", amount=500000)
+        payment = Payment(
+            order_id=order.id,
+            provider="midtrans",
+            status="pending",
+            amount=500000,
         )
+        db.session.add(payment)
+        db.session.flush()
+        reserve_payment_inventory(order, payment)
         db.session.commit()
 
         signature = hashlib.sha512(
@@ -541,6 +849,142 @@ class NotificationSystemTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(db.session.get(Order, order.id).status, "paid")
         self.assertEqual(Ticket.query.count(), 1)
+
+    def test_processed_refund_notifies_only_super_admins_once(self):
+        order, refund = self._create_refund_fixture("ORD-REFUND-OK")
+        midtrans_response = {
+            "status_code": "200",
+            "transaction_status": "refund",
+            "refund_amount": "500000.00",
+        }
+
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+            return_value=midtrans_response,
+        ) as refund_call:
+            response = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        refund_call.assert_called_once()
+        self.assertEqual(db.session.get(Refund, refund.id).status, "processed")
+        self.assertEqual(db.session.get(Order, order.id).status, "refunded")
+        self.assertEqual(
+            sorted(
+                notification.user_id
+                for notification in Notification.query.filter_by(type="refund").all()
+            ),
+            [self.admin.id, self.admin_b.id],
+        )
+
+        duplicate = notification_service.notify_refund_processed(
+            db.session.get(Refund, refund.id)
+        )
+        self.assertEqual(duplicate, [])
+        self.assertEqual(Notification.query.filter_by(type="refund").count(), 2)
+        for user in (
+            self.manager,
+            self.manager_b,
+            self.user_a,
+            self.cashier,
+            self.checkin_staff,
+        ):
+            self.assertEqual(
+                Notification.query.filter_by(
+                    user_id=user.id,
+                    type="refund",
+                ).count(),
+                0,
+            )
+
+    def test_refund_failure_does_not_change_status_or_notify(self):
+        order, refund = self._create_refund_fixture("ORD-REFUND-FAIL")
+
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+            side_effect=RuntimeError("Midtrans rejected refund"),
+        ):
+            response = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(db.session.get(Refund, refund.id).status, "requested")
+        self.assertEqual(db.session.get(Order, order.id).status, "paid")
+        self.assertEqual(Notification.query.filter_by(type="refund").count(), 0)
+
+    def test_rejected_refund_does_not_notify(self):
+        _, refund = self._create_refund_fixture("ORD-REFUND-ADMIN-REJECTED")
+
+        response = self.client.post(
+            f"/api/refunds/{refund.id}/reject",
+            headers=self._auth_header(self.token_admin),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.session.get(Refund, refund.id).status, "rejected")
+        self.assertEqual(Notification.query.filter_by(type="refund").count(), 0)
+
+    def test_pending_or_rejected_midtrans_refund_does_not_notify(self):
+        fixtures = [
+            self._create_refund_fixture("ORD-REFUND-PENDING"),
+            self._create_refund_fixture("ORD-REFUND-REJECTED"),
+        ]
+        responses = [
+            {
+                "status_code": "200",
+                "transaction_status": "pending",
+            },
+            {
+                "status_code": "412",
+                "transaction_status": "settlement",
+            },
+        ]
+
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+            side_effect=responses,
+        ):
+            for _, refund in fixtures:
+                response = self.client.post(
+                    f"/api/refunds/{refund.id}/approve",
+                    headers=self._auth_header(self.token_admin),
+                )
+                self.assertEqual(response.status_code, 502)
+                self.assertEqual(
+                    db.session.get(Refund, refund.id).status,
+                    "requested",
+                )
+
+        self.assertEqual(Notification.query.filter_by(type="refund").count(), 0)
+        for order, _ in fixtures:
+            self.assertEqual(db.session.get(Order, order.id).status, "paid")
+
+    def test_refund_notification_failure_does_not_undo_processed_refund(self):
+        order, refund = self._create_refund_fixture("ORD-REFUND-SAFE")
+
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+            return_value={
+                "status_code": "200",
+                "transaction_status": "partial_refund",
+            },
+        ), patch.object(
+            notification_service,
+            "create_bulk_notifications",
+            side_effect=RuntimeError("simulated notification failure"),
+        ):
+            response = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.session.get(Refund, refund.id).status, "processed")
+        self.assertEqual(db.session.get(Order, order.id).status, "refunded")
 
     def test_manual_ticket_creation_notifies_owner_once(self):
         event = Event(
@@ -669,18 +1113,28 @@ class NotificationSystemTests(unittest.TestCase):
             hours_before=24, now=now
         )
         self.assertEqual(summary_1["events_checked"], 1)
-        self.assertEqual(summary_1["notifications_created"], 1)
+        self.assertEqual(summary_1["notifications_created"], 2)
 
         rem_notifs = Notification.query.filter_by(type="event_reminder").all()
-        self.assertEqual(len(rem_notifs), 1)
-        self.assertEqual(rem_notifs[0].user_id, self.user_b.id)
+        self.assertEqual(len(rem_notifs), 2)
+        self.assertEqual(
+            sorted(notification.user_id for notification in rem_notifs),
+            [self.manager.id, self.user_b.id],
+        )
+        self.assertEqual(
+            Notification.query.filter_by(
+                user_id=self.manager_b.id,
+                type="event_reminder",
+            ).count(),
+            0,
+        )
 
         # Second run in the same window must NOT duplicate
         summary_2 = notification_service.send_upcoming_event_reminders(
             hours_before=24, now=now + timedelta(hours=1)
         )
         self.assertEqual(summary_2["notifications_created"], 0)
-        self.assertEqual(Notification.query.filter_by(type="event_reminder").count(), 1)
+        self.assertEqual(Notification.query.filter_by(type="event_reminder").count(), 2)
 
         # Dispatch endpoint requires admin/manager role
         forbidden = self.client.post(

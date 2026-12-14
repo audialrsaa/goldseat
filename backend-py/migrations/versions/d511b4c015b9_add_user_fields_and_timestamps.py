@@ -8,7 +8,7 @@ Create Date: 2026-08-10 09:18:47.562629
 
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects import mysql
+from sqlalchemy.dialects import postgresql
 
 
 revision = 'd511b4c015b9'
@@ -90,10 +90,12 @@ def upgrade():
 
         batch_op.alter_column(
             'status',
-            existing_type=mysql.ENUM(
+            existing_type=postgresql.ENUM(
                 'active',
                 'inactive',
-                'suspended'
+                'suspended',
+                name='user_status',
+                create_type=False,
             ),
             nullable=False
         )
@@ -124,10 +126,12 @@ def downgrade():
 
         batch_op.alter_column(
             'status',
-            existing_type=mysql.ENUM(
+            existing_type=postgresql.ENUM(
                 'active',
                 'inactive',
-                'suspended'
+                'suspended',
+                name='user_status',
+                create_type=False,
             ),
             nullable=True
         )

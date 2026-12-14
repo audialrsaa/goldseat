@@ -5,6 +5,7 @@ export type PaymentSession = {
   snapToken: string | null;
   redirectUrl: string | null;
   paymentId: number;
+  freeOrder: boolean;
 };
 
 export async function createPayment(orderId: number): Promise<PaymentSession> {
@@ -29,5 +30,6 @@ export async function createPayment(orderId: number): Promise<PaymentSession> {
     snapToken: json.data.snap_token ?? null,
     redirectUrl: json.data.redirect_url ?? null,
     paymentId: json.data.payment.id,
+    freeOrder: json.data.free_order === true,
   };
 }

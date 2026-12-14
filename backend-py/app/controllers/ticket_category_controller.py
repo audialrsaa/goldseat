@@ -209,9 +209,12 @@ def create_ticket_category():
 
 def update_ticket_category(id):
 
-    category = db.session.get(
-        TicketCategory,
-        id
+    category = (
+        TicketCategory.query
+        .filter_by(id=id)
+        .with_for_update()
+        .populate_existing()
+        .first()
     )
 
     if not category:
@@ -299,13 +302,13 @@ def update_ticket_category(id):
                 "message": "Stock tidak valid"
             }), 400
 
-        if stock < category.sold:
+        if stock < category.sold + category.reserved:
 
             return jsonify({
                 "status": "error",
                 "message": (
-                    "Stock tidak boleh lebih kecil "
-                    "dari jumlah tiket yang sudah terjual"
+                    "Stock tidak boleh lebih kecil dari "
+                    "tiket terjual dan reservasi aktif"
                 )
             }), 400
 

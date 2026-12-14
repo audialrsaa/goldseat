@@ -1,9 +1,35 @@
 from flask import request, jsonify
 from datetime import date
+from sqlalchemy import func
 
 from app.extensions import db
 from app.models.voucher import Voucher
 from app.models.event import Event
+from app.models.order_voucher import OrderVoucher
+from app.models.voucher_claim import VoucherClaim
+from app.utils.auth import get_current_role, get_current_user_id
+
+
+VALID_STATUSES = {"draft", "active", "inactive"}
+
+
+def _can_manage_event(event_id):
+    if get_current_role() in ("super_admin", "superadmin"):
+        return True
+    if get_current_role() != "event_manager" or event_id is None:
+        return False
+    return Event.query.filter_by(
+        id=event_id,
+        created_by=get_current_user_id(),
+    ).first() is not None
+
+
+def _can_manage_voucher(voucher):
+    return _can_manage_event(voucher.event_id)
+
+
+def _serialize_error(message, status):
+    return jsonify({"status": "error", "message": message}), status
 
 
 # ==========================
@@ -29,13 +55,15 @@ def create_voucher():
     quota = data.get("quota")
     start_date = data.get("start_date")
     end_date = data.get("end_date")
+    status = data.get("status", "draft")
+    allow_combination = data.get("allow_combination", True)
 
     # ==========================
     # VALIDASI FIELD WAJIB
     # ==========================
 
     if not all([
-        code,
+        isinstance(code, str) and code.strip(),
         voucher_type,
         discount is not None,
         quota is not None,
@@ -51,7 +79,7 @@ def create_voucher():
     # VALIDASI TYPE
     # ==========================
 
-    if voucher_type not in ["percentage", "fixed"]:
+    if not isinstance(voucher_type, str) or voucher_type not in ["percentage", "fixed"]:
         return jsonify({
             "status": "error",
             "message": "Type harus percentage atau fixed"
@@ -62,6 +90,12 @@ def create_voucher():
     # ==========================
 
     if event_id is not None:
+        if isinstance(event_id, bool):
+            return _serialize_error("Event ID tidak valid", 400)
+        try:
+            event_id = int(event_id)
+        except (TypeError, ValueError, OverflowError):
+            return _serialize_error("Event ID tidak valid", 400)
 
         event = db.session.get(Event, event_id)
 
@@ -70,13 +104,26 @@ def create_voucher():
                 "status": "error",
                 "message": "Event tidak ditemukan"
             }), 404
+        if not _can_manage_event(event_id):
+            return _serialize_error("Anda tidak berhak mengelola event ini", 403)
+    elif not _can_manage_event(None):
+        return _serialize_error(
+            "Voucher umum hanya dapat dikelola oleh Super Admin",
+            403,
+        )
+
+    if not isinstance(status, str) or status not in VALID_STATUSES:
+        return _serialize_error("Status voucher tidak valid", 400)
+    if not isinstance(allow_combination, bool):
+        return _serialize_error("allow_combination harus berupa boolean", 400)
 
     # ==========================
     # CEK CODE
     # ==========================
 
+    normalized_code = code.strip().upper()
     existing_voucher = Voucher.query.filter_by(
-        code=code
+        code=normalized_code
     ).first()
 
     if existing_voucher:
@@ -89,7 +136,17 @@ def create_voucher():
     # VALIDASI DISCOUNT
     # ==========================
 
-    if float(discount) <= 0:
+    try:
+        discount_value = float(discount)
+        quota_value = int(quota)
+        min_transaction_value = float(min_transaction)
+    except (TypeError, ValueError, OverflowError):
+        return _serialize_error(
+            "Discount, kuota, atau minimum transaksi tidak valid",
+            400,
+        )
+
+    if discount_value <= 0:
         return jsonify({
             "status": "error",
             "message": "Discount harus lebih dari 0"
@@ -97,7 +154,7 @@ def create_voucher():
 
     if voucher_type == "percentage":
 
-        if float(discount) > 100:
+        if discount_value > 100:
             return jsonify({
                 "status": "error",
                 "message": "Discount percentage tidak boleh lebih dari 100"
@@ -106,12 +163,19 @@ def create_voucher():
     # max_discount hanya digunakan percentage
     if voucher_type == "fixed":
         max_discount = None
+    elif max_discount is not None:
+        try:
+            max_discount = float(max_discount)
+        except (TypeError, ValueError, OverflowError):
+            return _serialize_error("Maksimum diskon tidak valid", 400)
+        if max_discount < 0:
+            return _serialize_error("Maksimum diskon tidak boleh negatif", 400)
 
     # ==========================
     # VALIDASI QUOTA
     # ==========================
 
-    if int(quota) < 1:
+    if quota_value < 1:
         return jsonify({
             "status": "error",
             "message": "Quota minimal 1"
@@ -126,7 +190,7 @@ def create_voucher():
         parsed_start_date = date.fromisoformat(start_date)
         parsed_end_date = date.fromisoformat(end_date)
 
-    except ValueError:
+    except (TypeError, ValueError):
 
         return jsonify({
             "status": "error",
@@ -140,18 +204,23 @@ def create_voucher():
             "message": "End date tidak boleh sebelum start date"
         }), 400
 
+    if min_transaction_value < 0:
+        return _serialize_error("Minimum transaksi tidak boleh negatif", 400)
+
     # ==========================
     # CREATE
     # ==========================
 
     voucher = Voucher(
         event_id=event_id,
-        code=code,
+        code=normalized_code,
         type=voucher_type,
-        discount=discount,
-        min_transaction=min_transaction,
+        discount=discount_value,
+        min_transaction=min_transaction_value,
         max_discount=max_discount,
-        quota=quota,
+        quota=quota_value,
+        status=status,
+        allow_combination=allow_combination,
         start_date=parsed_start_date,
         end_date=parsed_end_date
     )
@@ -172,7 +241,12 @@ def create_voucher():
 
 def get_vouchers():
 
-    vouchers = Voucher.query.order_by(
+    query = Voucher.query
+    if get_current_role() not in ("super_admin", "superadmin"):
+        query = query.join(Event, Event.id == Voucher.event_id).filter(
+            Event.created_by == get_current_user_id()
+        )
+    vouchers = query.order_by(
         Voucher.id.desc()
     ).all()
 
@@ -202,6 +276,8 @@ def get_voucher(id):
             "status": "error",
             "message": "Voucher tidak ditemukan"
         }), 404
+    if not _can_manage_voucher(voucher):
+        return _serialize_error("Voucher tidak ditemukan", 404)
 
     return jsonify({
         "status": "success",
@@ -215,9 +291,11 @@ def get_voucher(id):
 
 def update_voucher(id):
 
-    voucher = db.session.get(
-        Voucher,
-        id
+    voucher = (
+        Voucher.query
+        .filter_by(id=id)
+        .with_for_update()
+        .first()
     )
 
     if not voucher:
@@ -226,6 +304,8 @@ def update_voucher(id):
             "status": "error",
             "message": "Voucher tidak ditemukan"
         }), 404
+    if not _can_manage_voucher(voucher):
+        return _serialize_error("Voucher tidak ditemukan", 404)
 
     data = request.get_json()
 
@@ -245,6 +325,12 @@ def update_voucher(id):
         event_id = data.get("event_id")
 
         if event_id is not None:
+            if isinstance(event_id, bool):
+                return _serialize_error("Event ID tidak valid", 400)
+            try:
+                event_id = int(event_id)
+            except (TypeError, ValueError, OverflowError):
+                return _serialize_error("Event ID tidak valid", 400)
 
             event = db.session.get(
                 Event,
@@ -257,6 +343,16 @@ def update_voucher(id):
                     "status": "error",
                     "message": "Event tidak ditemukan"
                 }), 404
+            if not _can_manage_event(event_id):
+                return _serialize_error(
+                    "Anda tidak berhak mengelola event ini",
+                    403,
+                )
+        elif not _can_manage_event(None):
+            return _serialize_error(
+                "Voucher umum hanya dapat dikelola oleh Super Admin",
+                403,
+            )
 
         voucher.event_id = event_id
 
@@ -267,6 +363,9 @@ def update_voucher(id):
     if "code" in data:
 
         code = data.get("code")
+        if not isinstance(code, str) or not code.strip():
+            return _serialize_error("Code voucher tidak valid", 400)
+        code = code.strip().upper()
 
         existing_voucher = Voucher.query.filter(
             Voucher.code == code,
@@ -290,7 +389,7 @@ def update_voucher(id):
 
         voucher_type = data.get("type")
 
-        if voucher_type not in [
+        if not isinstance(voucher_type, str) or voucher_type not in [
             "percentage",
             "fixed"
         ]:
@@ -310,7 +409,11 @@ def update_voucher(id):
 
         discount = data.get("discount")
 
-        if float(discount) <= 0:
+        try:
+            discount_value = float(discount)
+        except (TypeError, ValueError, OverflowError):
+            return _serialize_error("Discount tidak valid", 400)
+        if discount_value <= 0:
 
             return jsonify({
                 "status": "error",
@@ -347,14 +450,18 @@ def update_voucher(id):
             "min_transaction"
         )
 
-        if float(min_transaction) < 0:
+        try:
+            min_transaction_value = float(min_transaction)
+        except (TypeError, ValueError, OverflowError):
+            return _serialize_error("Minimum transaksi tidak valid", 400)
+        if min_transaction_value < 0:
 
             return jsonify({
                 "status": "error",
                 "message": "Minimum transaction tidak boleh negatif"
             }), 400
 
-        voucher.min_transaction = min_transaction
+        voucher.min_transaction = min_transaction_value
 
     # ==========================
     # MAX DISCOUNT
@@ -363,10 +470,15 @@ def update_voucher(id):
     if "max_discount" in data:
 
         if voucher.type == "percentage":
-
-            voucher.max_discount = data.get(
-                "max_discount"
-            )
+            max_discount = data.get("max_discount")
+            if max_discount is not None:
+                try:
+                    max_discount = float(max_discount)
+                except (TypeError, ValueError, OverflowError):
+                    return _serialize_error("Maksimum diskon tidak valid", 400)
+                if max_discount < 0:
+                    return _serialize_error("Maksimum diskon tidak boleh negatif", 400)
+            voucher.max_discount = max_discount
 
     # ==========================
     # QUOTA
@@ -376,14 +488,42 @@ def update_voucher(id):
 
         quota = data.get("quota")
 
-        if int(quota) < 1:
+        try:
+            quota_value = int(quota)
+        except (TypeError, ValueError, OverflowError):
+            return _serialize_error("Kuota tidak valid", 400)
+        if quota_value < 1:
 
             return jsonify({
                 "status": "error",
                 "message": "Quota minimal 1"
             }), 400
+        active_claim_count = (
+            db.session.query(func.count(VoucherClaim.id))
+            .filter(
+                VoucherClaim.voucher_id == voucher.id,
+                VoucherClaim.status.in_(("reserved", "redeemed", "legacy")),
+            )
+            .scalar()
+        )
+        if quota_value < active_claim_count:
+            return _serialize_error(
+                "Kuota tidak boleh lebih kecil dari klaim aktif",
+                409,
+            )
+        voucher.quota = quota_value
 
-        voucher.quota = quota
+    if "allow_combination" in data:
+        allow_combination = data.get("allow_combination")
+        if not isinstance(allow_combination, bool):
+            return _serialize_error("allow_combination harus berupa boolean", 400)
+        voucher.allow_combination = allow_combination
+
+    if "status" in data:
+        status = data.get("status")
+        if not isinstance(status, str) or status not in VALID_STATUSES:
+            return _serialize_error("Status voucher tidak valid", 400)
+        voucher.status = status
 
     # ==========================
     # START DATE
@@ -393,11 +533,8 @@ def update_voucher(id):
 
         try:
 
-            voucher.start_date = date.fromisoformat(
-                data.get("start_date")
-            )
-
-        except ValueError:
+            voucher.start_date = date.fromisoformat(data.get("start_date"))
+        except (TypeError, ValueError):
 
             return jsonify({
                 "status": "error",
@@ -412,11 +549,8 @@ def update_voucher(id):
 
         try:
 
-            voucher.end_date = date.fromisoformat(
-                data.get("end_date")
-            )
-
-        except ValueError:
+            voucher.end_date = date.fromisoformat(data.get("end_date"))
+        except (TypeError, ValueError):
 
             return jsonify({
                 "status": "error",
@@ -443,6 +577,32 @@ def update_voucher(id):
     }), 200
 
 
+def set_voucher_status(id):
+    voucher = (
+        Voucher.query
+        .filter_by(id=id)
+        .with_for_update()
+        .first()
+    )
+    if not voucher:
+        return _serialize_error("Voucher tidak ditemukan", 404)
+    if not _can_manage_voucher(voucher):
+        return _serialize_error("Voucher tidak ditemukan", 404)
+
+    data = request.get_json(silent=True) or {}
+    status = data.get("status")
+    if status not in VALID_STATUSES:
+        return _serialize_error("Status voucher tidak valid", 400)
+
+    voucher.status = status
+    db.session.commit()
+    return jsonify({
+        "status": "success",
+        "message": "Status voucher berhasil diperbarui",
+        "data": voucher.to_dict(),
+    }), 200
+
+
 # ==========================
 # DELETE
 # ==========================
@@ -460,6 +620,20 @@ def delete_voucher(id):
             "status": "error",
             "message": "Voucher tidak ditemukan"
         }), 404
+    if not _can_manage_voucher(voucher):
+        return _serialize_error("Voucher tidak ditemukan", 404)
+
+    has_order_snapshot = OrderVoucher.query.filter_by(
+        voucher_id=voucher.id
+    ).first() is not None
+    has_claim = VoucherClaim.query.filter_by(
+        voucher_id=voucher.id
+    ).first() is not None
+    if has_order_snapshot or has_claim:
+        return _serialize_error(
+            "Voucher memiliki riwayat; nonaktifkan voucher agar histori tetap utuh",
+            409,
+        )
 
     db.session.delete(voucher)
     db.session.commit()

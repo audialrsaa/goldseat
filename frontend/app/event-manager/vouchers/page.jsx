@@ -128,6 +128,8 @@ const EMPTY_FORM = {
   min_transaction: "0",
   max_discount: "",
   quota: "",
+  status: "draft",
+  allow_combination: true,
   start_date: "",
   end_date: "",
 };
@@ -141,24 +143,29 @@ function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) 
   useEffect(() => {
     if (open) {
       setForm({
-        event_id: initialData?.event_id ?? "",
+        event_id: initialData?.event_id ?? events[0]?.id ?? "",
         code: initialData?.code || "",
         type: initialData?.type || "percentage",
         discount: initialData?.discount ?? "",
         min_transaction: initialData?.min_transaction ?? "0",
         max_discount: initialData?.max_discount ?? "",
         quota: initialData?.quota ?? "",
+        status: initialData?.status || "draft",
+        allow_combination: initialData?.allow_combination !== false,
         start_date: initialData?.start_date || "",
         end_date: initialData?.end_date || "",
       });
       setError("");
     }
-  }, [open, initialData]);
+  }, [open, initialData, events]);
 
   if (!open) return null;
 
   const handleChange = (key) => (e) => {
     setForm((prev) => ({ ...prev, [key]: e.target.value }));
+  };
+  const handleCheckbox = (key) => (e) => {
+    setForm((prev) => ({ ...prev, [key]: e.target.checked }));
   };
 
   const handleSubmit = async (e) => {
@@ -173,6 +180,8 @@ function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) 
       return setError("Kuota minimal 1");
     if (!form.start_date || !form.end_date)
       return setError("Periode voucher wajib diisi");
+    if (!form.event_id)
+      return setError("Event wajib dipilih");
     if (form.end_date < form.start_date)
       return setError("Tanggal selesai tidak boleh sebelum tanggal mulai");
 
@@ -189,6 +198,8 @@ function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) 
           ? Number(form.max_discount)
           : null,
       quota: Number(form.quota),
+      status: form.status,
+      allow_combination: form.allow_combination,
       start_date: form.start_date,
       end_date: form.end_date,
     };
@@ -250,8 +261,7 @@ function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) 
 
           <div>
             <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Event{" "}
-              <span className="text-zinc-600">(kosongkan untuk semua event)</span>
+              Event
             </label>
             <select
               value={form.event_id}
@@ -259,13 +269,43 @@ function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) 
               disabled={saving}
               className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
             >
-              <option value="">Semua Event</option>
+              <option value="" disabled>
+                Pilih Event
+              </option>
               {events.map((ev) => (
                 <option key={ev.id} value={ev.id}>
                   {ev.title}
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
+                Status Voucher
+              </label>
+              <select
+                value={form.status}
+                onChange={handleChange("status")}
+                disabled={saving}
+                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60"
+              >
+                <option value="draft">Draft</option>
+                <option value="active">Aktif</option>
+                <option value="inactive">Nonaktif</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm text-zinc-300">
+              <input
+                type="checkbox"
+                checked={form.allow_combination}
+                onChange={handleCheckbox("allow_combination")}
+                disabled={saving}
+                className="accent-amber-500"
+              />
+              Dapat dikombinasikan
+            </label>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -453,7 +493,7 @@ function DeleteConfirmModal({ open, voucher, onCancel, onConfirm, deleting }) {
 function SkeletonRow() {
   return (
     <tr className="border-b border-zinc-800/60">
-      {Array.from({ length: 8 }).map((_, i) => (
+      {Array.from({ length: 9 }).map((_, i) => (
         <td key={i} className="py-4 px-6">
           <div className="h-4 w-20 rounded bg-zinc-800 animate-pulse" />
         </td>
@@ -479,6 +519,7 @@ export default function VoucherManagementPage() {
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [updatingStatus, setUpdatingStatus] = useState(null);
 
   // --------------------------------------------------------
   // LOAD DATA
@@ -552,6 +593,24 @@ export default function VoucherManagementPage() {
     }
   };
 
+  const handleStatusChange = async (voucher, status) => {
+    setUpdatingStatus(voucher.id);
+    setErrorMsg("");
+    try {
+      const res = await apiFetch(`${VOUCHERS_ENDPOINT}/${voucher.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      setVouchers((prev) => prev.map((item) => (
+        item.id === voucher.id ? res.data : item
+      )));
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setUpdatingStatus(null);
+    }
+  };
+
   // --------------------------------------------------------
   // DELETE
   // --------------------------------------------------------
@@ -593,7 +652,7 @@ export default function VoucherManagementPage() {
             <div>
               <h2 className="text-2xl font-bold text-white">Manajemen Voucher</h2>
               <p className="text-sm text-zinc-500 mt-1">
-                Kode promo dan diskon lintas event
+                Kode promo dan diskon untuk event yang dikelola
               </p>
             </div>
             <button
@@ -639,6 +698,9 @@ export default function VoucherManagementPage() {
                       EVENT
                     </th>
                     <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
+                      STATUS
+                    </th>
+                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
                       AKSI
                     </th>
                   </tr>
@@ -654,7 +716,7 @@ export default function VoucherManagementPage() {
 
                   {!loading && filteredVouchers.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="py-10 text-center text-sm text-zinc-500">
+                      <td colSpan={9} className="py-10 text-center text-sm text-zinc-500">
                         {search ? "Voucher tidak ditemukan." : "Belum ada voucher."}
                       </td>
                     </tr>
@@ -688,6 +750,19 @@ export default function VoucherManagementPage() {
                         </td>
                         <td className="py-4 px-6 text-sm text-zinc-300">
                           {eventLabel(events, voucher.event_id)}
+                        </td>
+                        <td className="py-4 px-6">
+                          <select
+                            value={voucher.status}
+                            onChange={(event) => handleStatusChange(voucher, event.target.value)}
+                            disabled={updatingStatus === voucher.id}
+                            aria-label={`Status voucher ${voucher.code}`}
+                            className="rounded-md border border-zinc-700 bg-[#0b0e14] px-2 py-1 text-xs text-white disabled:opacity-50"
+                          >
+                            <option value="draft">Draft</option>
+                            <option value="active">Aktif</option>
+                            <option value="inactive">Nonaktif</option>
+                          </select>
                         </td>
                         <td className="py-4 px-6">
                           <div className="flex items-center gap-2">

@@ -356,6 +356,12 @@ function RefundDetailModal({ open, refund, onClose, onApprove, onReject, process
             <span className="text-zinc-500">Order</span>
             <span className="font-mono text-white">#ORD-{refund.order_id}</span>
           </div>
+          <div className="flex items-center justify-between">
+            <span className="text-zinc-500">Payment</span>
+            <span className="font-mono text-white">
+              {refund.payment_id ? `#PAY-${refund.payment_id}` : "Perlu rekonsiliasi"}
+            </span>
+          </div>
 
           {refund.order_info && (
             <>

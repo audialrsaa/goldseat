@@ -5,6 +5,7 @@ from sqlalchemy import or_
 from app.extensions import db, bcrypt
 from app.models.user import User
 from app.models.role import Role
+from app.models.notification import Notification
 from app.middleware.role_middleware import role_required
 
 
@@ -233,6 +234,9 @@ def delete_user(user_id):
             "message": "Tidak dapat menghapus akun sendiri"
         }), 400
 
+    Notification.query.filter_by(user_id=user.id).delete(
+        synchronize_session=False
+    )
     db.session.delete(user)
     db.session.commit()
 

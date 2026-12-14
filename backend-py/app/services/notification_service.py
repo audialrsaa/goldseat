@@ -23,6 +23,7 @@ from app.utils.event_time import jakarta_now
 
 NOTIFICATION_TYPE_NEW_EVENT = "new_event"
 NOTIFICATION_TYPE_PAYMENT_SUCCESS = "payment_success"
+NOTIFICATION_TYPE_REFUND = "refund"
 NOTIFICATION_TYPE_TICKET_ISSUED = "ticket_issued"
 NOTIFICATION_TYPE_EVENT_REMINDER = "event_reminder"
 NOTIFICATION_TYPE_EVENT_CANCELLED = "event_cancelled"
@@ -31,6 +32,7 @@ NOTIFICATION_TYPE_EVENT_UPDATED = "event_updated"
 VALID_NOTIFICATION_TYPES = {
     NOTIFICATION_TYPE_NEW_EVENT,
     NOTIFICATION_TYPE_PAYMENT_SUCCESS,
+    NOTIFICATION_TYPE_REFUND,
     NOTIFICATION_TYPE_TICKET_ISSUED,
     NOTIFICATION_TYPE_EVENT_REMINDER,
     NOTIFICATION_TYPE_EVENT_CANCELLED,
@@ -405,6 +407,58 @@ def get_active_customer_user_ids():
     return _normalize_user_ids([row[0] for row in rows])
 
 
+def get_active_super_admin_user_ids():
+    rows = (
+        db.session.query(User.id)
+        .join(Role, User.role_id == Role.id)
+        .filter(
+            Role.name == "super_admin",
+            User.status == "active",
+        )
+        .all()
+    )
+    return _normalize_user_ids([row[0] for row in rows])
+
+
+def get_active_event_manager_user_ids(user_ids):
+    owner_ids = _normalize_user_ids(user_ids)
+    if not owner_ids:
+        return []
+
+    rows = (
+        db.session.query(User.id)
+        .join(Role, User.role_id == Role.id)
+        .filter(
+            User.id.in_(owner_ids),
+            Role.name == "event_manager",
+            User.status == "active",
+        )
+        .all()
+    )
+    return _normalize_user_ids([row[0] for row in rows])
+
+
+def _get_event_manager_events_for_order(order_id):
+    rows = (
+        db.session.query(User.id, Event.id)
+        .join(Role, User.role_id == Role.id)
+        .join(Event, Event.created_by == User.id)
+        .join(TicketCategory, TicketCategory.event_id == Event.id)
+        .join(OrderItem, OrderItem.ticket_category_id == TicketCategory.id)
+        .filter(
+            OrderItem.order_id == int(order_id),
+            Role.name == "event_manager",
+            User.status == "active",
+        )
+        .distinct()
+        .all()
+    )
+    events_by_manager = {}
+    for user_id, event_id in rows:
+        events_by_manager.setdefault(int(user_id), []).append(int(event_id))
+    return events_by_manager
+
+
 def get_event_ticket_owner_ids(event_id):
     """Return distinct current owner user IDs for non-cancelled tickets of an event."""
     rows = (
@@ -427,11 +481,13 @@ def get_event_ticket_owner_ids(event_id):
 # =========================================================
 
 def notify_new_event(event, commit=True):
-    """Notify active customers when a new event is published."""
+    """Notify active customers and super admins when an event is published."""
     if not event or event.publish_status != "published":
         return []
 
-    user_ids = get_active_customer_user_ids()
+    user_ids = _normalize_user_ids(
+        get_active_customer_user_ids() + get_active_super_admin_user_ids()
+    )
     if not user_ids:
         return []
 
@@ -466,7 +522,7 @@ def notify_new_event(event, commit=True):
 
 
 def notify_payment_success(order, payment=None, commit=True):
-    """Notify the order owner when payment is confirmed and order becomes paid."""
+    """Notify the customer, super admins, and managers who own ordered events."""
     if not order or not order.user_id:
         return None
 
@@ -476,7 +532,7 @@ def notify_payment_success(order, payment=None, commit=True):
         else float(order.total or 0)
     )
 
-    return create_notification(
+    customer_notification = create_notification(
         user_id=order.user_id,
         notif_type=NOTIFICATION_TYPE_PAYMENT_SUCCESS,
         title="Pembayaran Berhasil",
@@ -492,6 +548,83 @@ def notify_payment_success(order, payment=None, commit=True):
             "link": f"/user/orders?orderId={order.id}",
         },
         dedupe_key=f"payment_success:order:{order.id}",
+        commit=False,
+    )
+    created_any = customer_notification is not None
+
+    dedupe_key = f"payment_success:order:{order.id}"
+    admin_user_ids = get_active_super_admin_user_ids()
+    if admin_user_ids:
+        admin_notifications = create_bulk_notifications(
+            user_ids=admin_user_ids,
+            notif_type=NOTIFICATION_TYPE_PAYMENT_SUCCESS,
+            title="Pembayaran Online Berhasil",
+            message=(
+                f"Pembayaran online untuk pesanan {order.order_number} "
+                f"sebesar {_format_idr(amount_value)} berhasil dikonfirmasi."
+            ),
+            data={
+                "order_id": order.id,
+                "order_number": order.order_number,
+                "payment_id": payment.id if payment is not None else None,
+                "amount": amount_value,
+            },
+            dedupe_key=dedupe_key,
+            commit=False,
+        )
+        created_any = created_any or bool(admin_notifications)
+
+    for manager_id, event_ids in _get_event_manager_events_for_order(order.id).items():
+        manager_notification = create_notification(
+            user_id=manager_id,
+            notif_type=NOTIFICATION_TYPE_PAYMENT_SUCCESS,
+            title="Pembayaran Event Anda Berhasil",
+            message="Pembayaran berhasil diterima untuk event yang Anda kelola.",
+            data={
+                "order_id": order.id,
+                "order_number": order.order_number,
+                "payment_id": payment.id if payment is not None else None,
+                "event_ids": sorted(set(event_ids)),
+            },
+            dedupe_key=dedupe_key,
+            commit=False,
+        )
+        created_any = created_any or manager_notification is not None
+
+    if commit and created_any:
+        try:
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            raise
+
+    return customer_notification
+
+
+def notify_refund_processed(refund, commit=True):
+    """Notify active super admins after a refund has been processed."""
+    if not refund:
+        return []
+
+    user_ids = get_active_super_admin_user_ids()
+    if not user_ids:
+        return []
+
+    amount_value = float(refund.amount or 0)
+    return create_bulk_notifications(
+        user_ids=user_ids,
+        notif_type=NOTIFICATION_TYPE_REFUND,
+        title="Refund Berhasil Diproses",
+        message=(
+            f"Refund #{refund.id} untuk pesanan #{refund.order_id} "
+            f"sebesar {_format_idr(amount_value)} berhasil diproses."
+        ),
+        data={
+            "refund_id": refund.id,
+            "order_id": refund.order_id,
+            "amount": amount_value,
+        },
+        dedupe_key=f"refund:refund:{refund.id}",
         commit=commit,
     )
 
@@ -590,11 +723,14 @@ def notify_single_ticket_issued(ticket, order=None, commit=True):
 
 
 def notify_event_updated(event, changed_fields=None, commit=True):
-    """Notify ticket holders when a published event is updated."""
+    """Notify ticket holders and the owner when a published event is updated."""
     if not event or event.publish_status != "published":
         return []
 
-    owner_ids = get_event_ticket_owner_ids(event.id)
+    owner_ids = _normalize_user_ids(
+        get_event_ticket_owner_ids(event.id)
+        + get_active_event_manager_user_ids([event.created_by])
+    )
     if not owner_ids:
         return []
 
@@ -645,13 +781,19 @@ def notify_event_cancelled(
     event_date=None,
     owner_ids=None,
     commit=True,
+    event_manager_id=None,
 ):
-    """Notify ticket holders when a published event is cancelled or unpublished."""
+    """Notify ticket holders and the owner when an event is cancelled."""
     recipients = (
         _normalize_user_ids(owner_ids)
         if owner_ids is not None
         else get_event_ticket_owner_ids(event_id)
     )
+    if event_manager_id is not None:
+        recipients = _normalize_user_ids(
+            recipients
+            + get_active_event_manager_user_ids([event_manager_id])
+        )
     if not recipients:
         return []
 
@@ -738,11 +880,34 @@ def send_upcoming_event_reminders(hours_before=24, now=None, commit=True):
         if ev_id is not None and owner_id is not None:
             owners_by_event.setdefault(int(ev_id), []).append(int(owner_id))
 
+    managers_by_event = {}
+    manager_ids = get_active_event_manager_user_ids(
+        [event.created_by for event in upcoming_events]
+    )
+    if manager_ids:
+        manager_rows = (
+            db.session.query(Event.id, User.id)
+            .join(User, Event.created_by == User.id)
+            .filter(
+                Event.id.in_(event_ids),
+                User.id.in_(manager_ids),
+            )
+            .all()
+        )
+        managers_by_event = {
+            int(event_id): int(user_id)
+            for event_id, user_id in manager_rows
+        }
+
     total_created = 0
     event_summaries = []
 
     for event in upcoming_events:
-        recipients = owners_by_event.get(int(event.id), [])
+        manager_id = managers_by_event.get(int(event.id))
+        recipients = _normalize_user_ids(
+            owners_by_event.get(int(event.id), [])
+            + ([manager_id] if manager_id is not None else [])
+        )
         if not recipients:
             continue
 

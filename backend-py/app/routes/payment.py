@@ -5,7 +5,11 @@ from app.controllers.payment.payment_controller import (
     payment_notification,
     get_payments,
     transaction_status,
+    reconcile_pending_payments,
+    get_payment_reconciliation_events,
 )
+from app.middleware.auth_middleware import jwt_auth_required
+from app.middleware.role_middleware import role_required
 
 
 payment_bp = Blueprint(
@@ -60,3 +64,23 @@ def payment_notification_route():
 )
 def transaction_status_route():
     return transaction_status()
+
+
+@payment_bp.route(
+    "/reconcile",
+    methods=["POST"],
+)
+@jwt_auth_required
+@role_required("super_admin")
+def reconcile_pending_payments_route():
+    return reconcile_pending_payments()
+
+
+@payment_bp.route(
+    "/reconciliation-events",
+    methods=["GET"],
+)
+@jwt_auth_required
+@role_required("super_admin")
+def get_payment_reconciliation_events_route():
+    return get_payment_reconciliation_events()

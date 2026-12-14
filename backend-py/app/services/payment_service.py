@@ -19,7 +19,8 @@ def get_midtrans_client():
 def create_snap_transaction(
     order_id,
     gross_amount,
-    customer
+    customer,
+    expiry=None,
 ):
 
     snap = get_midtrans_client()
@@ -50,8 +51,10 @@ def create_snap_transaction(
             "phone": customer.get(
                 "phone"
             )
-        }
+        },
     }
+    if expiry is not None:
+        parameter["expiry"] = expiry
 
     transaction = snap.create_transaction(
         parameter

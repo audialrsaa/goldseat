@@ -66,6 +66,13 @@ class TicketCategory(db.Model):
         server_default="0"
     )
 
+    reserved = db.Column(
+        db.Integer,
+        nullable=False,
+        default=0,
+        server_default="0"
+    )
+
     # =========================================================
     # ACTIVE
     # =========================================================
@@ -139,6 +146,13 @@ class TicketCategory(db.Model):
             "stock": self.stock,
 
             "sold": self.sold,
+
+            "reserved": self.reserved,
+
+            "available": max(
+                0,
+                self.stock - self.sold - self.reserved
+            ),
 
             "active": self.active,
 

@@ -1,5 +1,5 @@
-from datetime import datetime
-from decimal import Decimal
+from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
 from flask import request, jsonify
 
@@ -9,10 +9,167 @@ from app.extensions import db
 
 from app.models.order import Order
 from app.models.order_item import OrderItem
+from app.models.order_voucher import OrderVoucher
+from app.models.payment import Payment
 from app.models.ticket_category import TicketCategory
 from app.models.voucher import Voucher
 
 from app.utils.auth import get_current_user_id
+
+
+RUPIAH = Decimal("1")
+
+
+def _round_rupiah(amount, rounding=ROUND_HALF_UP):
+    return Decimal(str(amount)).quantize(RUPIAH, rounding=rounding)
+
+
+def get_order_voucher_snapshots(order):
+    snapshots = (
+        OrderVoucher.query
+        .filter_by(order_id=order.id)
+        .order_by(OrderVoucher.voucher_id.asc())
+        .all()
+    )
+
+    if not snapshots and order.voucher_id is not None:
+        voucher = db.session.get(Voucher, order.voucher_id)
+        if not voucher:
+            raise ValueError("Voucher order tidak ditemukan")
+
+        snapshot = OrderVoucher(
+            order_id=order.id,
+            voucher_id=voucher.id,
+            voucher_code=voucher.code,
+            discount_type=voucher.type,
+            discount_value=voucher.discount,
+            min_transaction=voucher.min_transaction or 0,
+            max_discount=voucher.max_discount,
+            event_id=voucher.event_id,
+            allow_combination=voucher.allow_combination,
+            discount_amount=order.discount_amount or 0,
+            is_legacy_snapshot=True,
+            applied_at=order.created_at,
+        )
+        db.session.add(snapshot)
+        db.session.flush()
+        snapshots = [snapshot]
+
+    if snapshots:
+        snapshot_ids = {snapshot.voucher_id for snapshot in snapshots}
+        if (
+            order.voucher_id is not None
+            and order.voucher_id not in snapshot_ids
+        ):
+            raise ValueError("Voucher order tidak sesuai dengan snapshot")
+        order.voucher_id = snapshots[0].voucher_id
+
+    return snapshots
+
+
+def order_can_be_modified(order):
+    payments = Payment.query.filter_by(order_id=order.id).all()
+    if order.status == "paid" or any(
+        payment.status == "success" or payment.paid_at is not None
+        for payment in payments
+    ):
+        return False
+
+    midtrans_payments = [
+        payment for payment in payments
+        if payment.provider == "midtrans"
+    ]
+    if any(payment.status == "pending" for payment in midtrans_payments):
+        return False
+
+    snapshots = OrderVoucher.query.filter_by(order_id=order.id).all()
+    has_legacy_pricing = (
+        getattr(order, "legacy_pricing", False)
+        or any(snapshot.is_legacy_snapshot for snapshot in snapshots)
+        or (order.voucher_id is not None and not snapshots)
+    )
+    if has_legacy_pricing and payments:
+        return False
+
+    if order.status == "pending":
+        return True
+
+    if order.status in ("expired", "cancelled"):
+        latest_payment = max(
+            midtrans_payments,
+            key=lambda payment: payment.id or 0,
+            default=None,
+        )
+        return bool(
+            latest_payment
+            and latest_payment.status in ("failed", "expired")
+        )
+
+    return False
+
+
+def reopen_order_for_edit(order):
+    now = datetime.utcnow()
+    if order.status in ("expired", "cancelled") or (
+        order.expired_at and order.expired_at < now
+    ):
+        order.status = "pending"
+        order.expired_at = now + timedelta(minutes=15)
+
+
+def _allocate_general_discount(discount, balances):
+    total_remaining = sum(balances.values(), Decimal("0"))
+    discount = min(discount, total_remaining)
+    if discount <= 0 or total_remaining <= 0:
+        return {}
+
+    allocations = {}
+    allocated = Decimal("0")
+    event_ids = sorted(balances)
+
+    for event_id in event_ids:
+        share = _round_rupiah(
+            discount * balances[event_id] / total_remaining,
+            rounding=ROUND_DOWN,
+        )
+        share = min(share, balances[event_id])
+        allocations[event_id] = share
+        allocated += share
+
+    remainder = discount - allocated
+    for event_id in event_ids:
+        if remainder <= 0:
+            break
+        available = balances[event_id] - allocations[event_id]
+        extra = min(available, remainder)
+        allocations[event_id] += extra
+        remainder -= extra
+
+    return allocations
+
+
+def _snapshot_discount(snapshot, remaining):
+    value = Decimal(str(snapshot.discount_value))
+    if value <= 0:
+        raise ValueError("Nilai diskon voucher tidak valid")
+
+    if snapshot.discount_type == "percentage":
+        if value > 100:
+            raise ValueError("Diskon persentase tidak boleh lebih dari 100%")
+        discount = _round_rupiah(remaining * value / Decimal("100"))
+    elif snapshot.discount_type == "fixed":
+        discount = _round_rupiah(value)
+    else:
+        raise ValueError("Tipe voucher tidak valid")
+
+    if snapshot.max_discount is not None:
+        maximum = _round_rupiah(
+            snapshot.max_discount,
+            rounding=ROUND_DOWN,
+        )
+        discount = min(discount, maximum)
+
+    return min(max(discount, Decimal("0")), remaining)
 
 
 # =========================================================
@@ -22,244 +179,181 @@ from app.utils.auth import get_current_user_id
 
 def recalculate_order_total(order):
 
-    # =====================================================
-    # AMBIL SEMUA ORDER ITEM
-    # =====================================================
+    db.session.query(Order.id).filter_by(
+        id=order.id
+    ).with_for_update().first()
 
-    items = OrderItem.query.filter_by(
+    payment_history = Payment.query.filter_by(
         order_id=order.id
     ).all()
 
-    # =====================================================
-    # JIKA TIDAK ADA ITEM
-    # =====================================================
+    if any(
+        payment.provider == "midtrans" and payment.status == "pending"
+        for payment in payment_history
+    ):
+        raise ValueError(
+            "Order tidak dapat diubah setelah sesi pembayaran Midtrans dibuat"
+        )
+
+    if order.status == "paid" or any(
+        payment.status == "success" or payment.paid_at is not None
+        for payment in payment_history
+    ):
+        raise ValueError(
+            "Order tidak dapat dihitung ulang setelah pembayaran berhasil"
+        )
+
+    existing_snapshots = OrderVoucher.query.filter_by(
+        order_id=order.id
+    ).all()
+    has_legacy_voucher = (
+        getattr(order, "legacy_pricing", False)
+        or
+        any(snapshot.is_legacy_snapshot for snapshot in existing_snapshots)
+        or (
+            order.voucher_id is not None
+            and not existing_snapshots
+        )
+    )
+    if has_legacy_voucher and payment_history:
+        raise ValueError(
+            "Order lama dengan riwayat pembayaran tidak dapat dihitung ulang"
+        )
+
+    snapshots = get_order_voucher_snapshots(order)
+    items = OrderItem.query.filter_by(order_id=order.id).all()
+
+    event_subtotals = {}
+    for item in items:
+        if item.price is None:
+            raise ValueError("Harga order item tidak tersedia")
+        if item.qty <= 0:
+            raise ValueError("Quantity order item harus lebih dari 0")
+        if Decimal(str(item.price)) < 0:
+            raise ValueError("Harga order item tidak boleh negatif")
+
+        category = db.session.get(TicketCategory, item.ticket_category_id)
+        if not category:
+            raise ValueError("Kategori tiket order tidak ditemukan")
+
+        event_subtotals[category.event_id] = (
+            event_subtotals.get(category.event_id, Decimal("0"))
+            + Decimal(str(item.price)) * item.qty
+        )
+
+    event_subtotals = {
+        event_id: _round_rupiah(amount)
+        for event_id, amount in event_subtotals.items()
+    }
+    subtotal = sum(event_subtotals.values(), Decimal("0"))
+    balances = dict(event_subtotals)
 
     if not items:
-
+        for snapshot in snapshots:
+            snapshot.discount_amount = Decimal("0")
         order.total = Decimal("0")
         order.discount_amount = Decimal("0")
-
         return {
             "subtotal": Decimal("0"),
             "discount_amount": Decimal("0"),
-            "total": Decimal("0")
+            "total": Decimal("0"),
+            "vouchers": snapshots,
         }
 
-    # =====================================================
-    # HITUNG SUBTOTAL
-    # =====================================================
+    if len(snapshots) > 1 and not all(
+        snapshot.allow_combination for snapshot in snapshots
+    ):
+        raise ValueError("Voucher tidak dapat digabung dengan voucher lain")
 
-    subtotal = Decimal("0")
+    legacy_snapshots = [
+        snapshot for snapshot in snapshots if snapshot.is_legacy_snapshot
+    ]
+    if legacy_snapshots and (
+        len(snapshots) != 1 or len(legacy_snapshots) != 1
+    ):
+        raise ValueError("Voucher lama tidak dapat digabung dengan voucher lain")
 
-    event_ids = set()
+    today = datetime.utcnow().date()
+    for snapshot in snapshots:
+        if snapshot.is_legacy_snapshot:
+            continue
 
-    for item in items:
-
-        if item.price is None:
-
-            raise ValueError(
-                "Harga order item tidak tersedia"
-            )
-
-        if item.qty <= 0:
-
-            raise ValueError(
-                "Quantity order item harus lebih dari 0"
-            )
-
-        item_subtotal = (
-            Decimal(str(item.price))
-            * item.qty
-        )
-
-        subtotal += item_subtotal
-
-        # =================================================
-        # AMBIL EVENT DARI TICKET CATEGORY
-        # =================================================
-
-        ticket_category = db.session.get(
-            TicketCategory,
-            item.ticket_category_id
-        )
-
-        if ticket_category:
-
-            event_ids.add(
-                ticket_category.event_id
-            )
-
-    # =====================================================
-    # DEFAULT DISCOUNT
-    # =====================================================
-
-    discount_amount = Decimal("0")
-
-    # =====================================================
-    # VOUCHER
-    # =====================================================
-
-    voucher = None
-
-    if order.voucher_id:
-
-        voucher = db.session.get(
-            Voucher,
-            order.voucher_id
-        )
-
+        voucher = db.session.get(Voucher, snapshot.voucher_id)
         if not voucher:
-
-            raise ValueError(
-                "Voucher order tidak ditemukan"
-            )
-
-        today = datetime.utcnow().date()
-
-        # =================================================
-        # CEK TANGGAL
-        # =================================================
-
+            raise ValueError("Voucher order tidak ditemukan")
+        if voucher.status != "active":
+            raise ValueError("Voucher tidak aktif")
         if today < voucher.start_date:
-
-            raise ValueError(
-                "Voucher belum dapat digunakan"
-            )
-
+            raise ValueError("Voucher belum dapat digunakan")
         if today > voucher.end_date:
-
-            raise ValueError(
-                "Voucher sudah tidak berlaku"
-            )
-
-        # =================================================
-        # CEK QUOTA
-        # =================================================
-
+            raise ValueError("Voucher sudah tidak berlaku")
         if voucher.quota <= 0:
+            raise ValueError("Quota voucher sudah habis")
 
-            raise ValueError(
-                "Quota voucher sudah habis"
-            )
-
-        # =================================================
-        # CEK MINIMUM TRANSAKSI
-        # =================================================
-
+        eligible_subtotal = (
+            event_subtotals.get(snapshot.event_id, Decimal("0"))
+            if snapshot.event_id is not None
+            else subtotal
+        )
         if (
-            voucher.min_transaction is not None
-            and
-            subtotal
-            < Decimal(
-                str(
-                    voucher.min_transaction
-                )
-            )
+            snapshot.event_id is not None
+            and snapshot.event_id not in event_subtotals
         ):
-
+            raise ValueError("Voucher tidak berlaku untuk event ini")
+        if eligible_subtotal < Decimal(str(snapshot.min_transaction or 0)):
             raise ValueError(
                 "Minimum transaksi untuk voucher "
-                f"adalah {voucher.min_transaction}"
+                f"adalah {snapshot.min_transaction}"
             )
 
-        # =================================================
-        # CEK EVENT VOUCHER
-        # =================================================
-
-        if voucher.event_id:
-
-            if voucher.event_id not in event_ids:
-
-                raise ValueError(
-                    "Voucher tidak berlaku "
-                    "untuk event ini"
-                )
-
-        # =================================================
-        # HITUNG DISKON PERCENTAGE
-        # =================================================
-
-        if voucher.type == "percentage":
-
-            discount_amount = (
-                subtotal
-                * Decimal(
-                    str(
-                        voucher.discount
-                    )
-                )
-                / Decimal("100")
+    ordered_snapshots = sorted(
+        snapshots,
+        key=lambda snapshot: (
+            0 if snapshot.discount_type == "percentage" else 1,
+            snapshot.voucher_id,
+        ),
+    )
+    for snapshot in ordered_snapshots:
+        if snapshot.is_legacy_snapshot:
+            remaining = sum(balances.values(), Decimal("0"))
+            discount = min(
+                _round_rupiah(snapshot.discount_amount or 0),
+                remaining,
             )
-
-            # =============================================
-            # MAX DISCOUNT
-            # =============================================
-
-            if voucher.max_discount is not None:
-
-                discount_amount = min(
-                    discount_amount,
-                    Decimal(
-                        str(
-                            voucher.max_discount
-                        )
-                    )
-                )
-
-        # =================================================
-        # HITUNG DISKON FIXED
-        # =================================================
-
-        elif voucher.type == "fixed":
-
-            discount_amount = Decimal(
-                str(
-                    voucher.discount
-                )
-            )
-
+            allocations = _allocate_general_discount(discount, balances)
         else:
+            if snapshot.event_id is None:
+                remaining = sum(balances.values(), Decimal("0"))
+                discount = _snapshot_discount(snapshot, remaining)
+                allocations = _allocate_general_discount(discount, balances)
+            else:
+                remaining = balances.get(snapshot.event_id, Decimal("0"))
+                discount = _snapshot_discount(snapshot, remaining)
+                allocations = {
+                    snapshot.event_id: discount
+                } if discount > 0 else {}
 
-            raise ValueError(
-                "Tipe voucher tidak valid"
-            )
-
-        # =================================================
-        # DISKON TIDAK BOLEH > SUBTOTAL
-        # =================================================
-
-        discount_amount = min(
-            discount_amount,
-            subtotal
+        for event_id, amount in allocations.items():
+            balances[event_id] -= amount
+        snapshot.discount_amount = sum(
+            allocations.values(),
+            Decimal("0"),
         )
 
-    # =====================================================
-    # FINAL TOTAL
-    # =====================================================
-
-    final_total = (
-        subtotal
-        - discount_amount
+    final_total = max(
+        sum(balances.values(), Decimal("0")),
+        Decimal("0"),
     )
-
-    if final_total < 0:
-
-        final_total = Decimal("0")
-
-    # =====================================================
-    # UPDATE ORDER
-    # =====================================================
-
-    order.discount_amount = (
-        discount_amount
-    )
-
+    discount_amount = subtotal - final_total
+    order.voucher_id = snapshots[0].voucher_id if snapshots else None
+    order.discount_amount = discount_amount
     order.total = final_total
 
     return {
         "subtotal": subtotal,
         "discount_amount": discount_amount,
-        "total": final_total
+        "total": final_total,
+        "vouchers": snapshots,
     }
 
 
@@ -346,9 +440,11 @@ def create_order_item():
     # CEK ORDER
     # =====================================================
 
-    order = db.session.get(
-        Order,
-        order_id
+    order = (
+        Order.query
+        .filter_by(id=order_id)
+        .with_for_update()
+        .first()
     )
 
     if not order:
@@ -375,7 +471,7 @@ def create_order_item():
     # ORDER HARUS PENDING
     # =====================================================
 
-    if order.status != "pending":
+    if not order_can_be_modified(order):
 
         return jsonify({
             "status": "error",
@@ -389,9 +485,12 @@ def create_order_item():
     # CEK TICKET CATEGORY
     # =====================================================
 
-    ticket_category = db.session.get(
-        TicketCategory,
-        ticket_category_id
+    ticket_category = (
+        TicketCategory.query
+        .filter_by(id=ticket_category_id)
+        .with_for_update()
+        .populate_existing()
+        .first()
     )
 
     if not ticket_category:
@@ -424,7 +523,16 @@ def create_order_item():
     available_stock = (
         ticket_category.stock
         - ticket_category.sold
+        - ticket_category.reserved
     )
+    existing_qty = sum(
+        item.qty
+        for item in OrderItem.query.filter_by(
+            order_id=order.id,
+            ticket_category_id=ticket_category.id,
+        ).all()
+    )
+    available_stock -= existing_qty
 
     if qty > available_stock:
 
@@ -489,6 +597,7 @@ def create_order_item():
 
     try:
 
+        reopen_order_for_edit(order)
         totals = recalculate_order_total(
             order
         )
@@ -742,13 +851,31 @@ def update_order_item(id):
     # CEK ORDER
     # =====================================================
 
-    order = order_item.order
+    order = (
+        Order.query
+        .filter_by(id=order_item.order_id)
+        .with_for_update()
+        .first()
+    )
 
     if not order:
 
         return jsonify({
             "status": "error",
             "message": "Order tidak ditemukan"
+        }), 404
+
+    order_item = (
+        OrderItem.query
+        .filter_by(id=id)
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if not order_item:
+        return jsonify({
+            "status": "error",
+            "message": "Order item tidak ditemukan",
         }), 404
 
     # =====================================================
@@ -769,7 +896,7 @@ def update_order_item(id):
     # ORDER HARUS PENDING
     # =====================================================
 
-    if order.status != "pending":
+    if not order_can_be_modified(order):
 
         return jsonify({
             "status": "error",
@@ -817,9 +944,12 @@ def update_order_item(id):
                 )
             }), 400
 
-        new_ticket_category = db.session.get(
-            TicketCategory,
-            ticket_category_id
+        new_ticket_category = (
+            TicketCategory.query
+            .filter_by(id=ticket_category_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
         )
 
         if not new_ticket_category:
@@ -845,9 +975,12 @@ def update_order_item(id):
 
     else:
 
-        new_ticket_category = db.session.get(
-            TicketCategory,
-            order_item.ticket_category_id
+        new_ticket_category = (
+            TicketCategory.query
+            .filter_by(id=order_item.ticket_category_id)
+            .with_for_update()
+            .populate_existing()
+            .first()
         )
 
     # =====================================================
@@ -911,7 +1044,26 @@ def update_order_item(id):
     available_stock = (
         new_ticket_category.stock
         - new_ticket_category.sold
+        - new_ticket_category.reserved
     )
+    if new_ticket_category.id == order_item.ticket_category_id:
+        other_order_qty = sum(
+            item.qty
+            for item in OrderItem.query.filter(
+                OrderItem.order_id == order.id,
+                OrderItem.ticket_category_id == new_ticket_category.id,
+                OrderItem.id != order_item.id,
+            ).all()
+        )
+    else:
+        other_order_qty = sum(
+            item.qty
+            for item in OrderItem.query.filter_by(
+                order_id=order.id,
+                ticket_category_id=new_ticket_category.id,
+            ).all()
+        )
+    available_stock -= other_order_qty
 
     if new_qty > available_stock:
 
@@ -952,6 +1104,7 @@ def update_order_item(id):
 
     try:
 
+        reopen_order_for_edit(order)
         totals = recalculate_order_total(
             order
         )
@@ -1047,13 +1200,31 @@ def delete_order_item(id):
     # CEK ORDER
     # =====================================================
 
-    order = order_item.order
+    order = (
+        Order.query
+        .filter_by(id=order_item.order_id)
+        .with_for_update()
+        .first()
+    )
 
     if not order:
 
         return jsonify({
             "status": "error",
             "message": "Order tidak ditemukan"
+        }), 404
+
+    order_item = (
+        OrderItem.query
+        .filter_by(id=id)
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if not order_item:
+        return jsonify({
+            "status": "error",
+            "message": "Order item tidak ditemukan",
         }), 404
 
     # =====================================================
@@ -1074,7 +1245,7 @@ def delete_order_item(id):
     # ORDER HARUS PENDING
     # =====================================================
 
-    if order.status != "pending":
+    if not order_can_be_modified(order):
 
         return jsonify({
             "status": "error",
@@ -1104,6 +1275,7 @@ def delete_order_item(id):
 
     try:
 
+        reopen_order_for_edit(order)
         totals = recalculate_order_total(
             order
         )
