@@ -1,3 +1,4 @@
+// components/notifications/NotificationBell.jsx
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -39,7 +40,88 @@ const TYPE_ICONS = {
   event_updated: Info,
 };
 
-export default function NotificationBell({ notificationsHref }) {
+const THEMES = {
+  dark: {
+    triggerBase:
+      "relative flex h-9 w-9 items-center justify-center rounded-lg border transition",
+    triggerClosed:
+      "border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900 hover:text-white",
+    triggerOpen: "border-[#F191AC]/60 bg-[#F191AC]/10 text-[#F6A6BB]",
+    badge:
+      "absolute -right-1.5 -top-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-[#F191AC] px-1 py-0.5 text-[10px] font-bold leading-none text-[#24151B] shadow-md",
+    panel:
+      "border border-zinc-800 bg-[#101016] text-zinc-100 shadow-2xl shadow-black/60",
+    head: "border-b border-zinc-800",
+    title: "text-white",
+    newChip: "bg-[#F191AC]/20 text-[#F6A6BB]",
+    refresh:
+      "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100",
+    markAll:
+      "border border-zinc-800 text-zinc-300 hover:border-[#F191AC]/40 hover:text-[#F6A6BB]",
+    divide: "divide-zinc-800/80",
+    skelItem: "border-zinc-800/60 bg-zinc-950/50",
+    skelBlock: "bg-zinc-800",
+    skelBlockSoft: "bg-zinc-800/70",
+    errorIcon: "text-rose-400",
+    errorText: "text-rose-300",
+    retry:
+      "border-zinc-700 text-zinc-200 hover:bg-zinc-900",
+    emptyCircle: "border-zinc-800 bg-zinc-950 text-zinc-500",
+    emptyTitle: "text-zinc-300",
+    emptyDesc: "text-zinc-500",
+    itemRead: "bg-transparent hover:bg-zinc-900/50",
+    itemUnread: "bg-[#F191AC]/[0.06] hover:bg-[#F191AC]/[0.11]",
+    titleRead: "font-medium text-zinc-300",
+    titleUnread: "font-semibold text-white",
+    time: "text-zinc-500",
+    message: "text-zinc-400",
+    markRead: "text-[#F6A6BB] hover:bg-[#F191AC]/15",
+    footer: "border-t border-zinc-800 bg-zinc-950/70",
+    footerLink: "text-[#F6A6BB] hover:text-[#F191AC]",
+  },
+  light: {
+    triggerBase:
+      "relative flex h-9 w-9 items-center justify-center rounded-full transition",
+    triggerClosed:
+      "text-[#8C8388] hover:bg-[#F3F4F6] hover:text-[#1F1A1C]",
+    triggerOpen: "bg-[#FDF0F4] text-[#C2607A]",
+    badge:
+      "absolute -right-0.5 -top-0.5 flex min-w-[18px] items-center justify-center rounded-full bg-[#C2607A] px-1 py-0.5 text-[10px] font-bold leading-none text-white ring-2 ring-white",
+    panel:
+      "border border-[#EFEAEB] bg-white text-[#1F1A1C] shadow-xl shadow-black/10",
+    head: "border-b border-[#EFEAEB]",
+    title: "text-[#1F1A1C]",
+    newChip: "bg-[#FDF0F4] text-[#C2607A]",
+    refresh: "text-[#8C8388] hover:bg-[#F3F4F6] hover:text-[#1F1A1C]",
+    markAll:
+      "border border-[#EFEAEB] text-[#6B6468] hover:border-[#F4BBC9] hover:text-[#C2607A]",
+    divide: "divide-[#EFEAEB]",
+    skelItem: "border-[#EFEAEB] bg-[#FAFAFA]",
+    skelBlock: "bg-[#EFEAEB]",
+    skelBlockSoft: "bg-[#EFEAEB]/70",
+    errorIcon: "text-rose-500",
+    errorText: "text-rose-500",
+    retry: "border-[#EFEAEB] text-[#1F1A1C] hover:bg-[#F3F4F6]",
+    emptyCircle: "border-[#EFEAEB] bg-[#FAFAFA] text-[#A1A1AA]",
+    emptyTitle: "text-[#1F1A1C]",
+    emptyDesc: "text-[#8C8388]",
+    itemRead: "bg-transparent hover:bg-[#FAFAFA]",
+    itemUnread: "bg-[#FDF7F9] hover:bg-[#FDF0F4]",
+    titleRead: "font-medium text-[#6B6468]",
+    titleUnread: "font-semibold text-[#1F1A1C]",
+    time: "text-[#A1A1AA]",
+    message: "text-[#8C8388]",
+    markRead: "text-[#C2607A] hover:bg-[#FDF0F4]",
+    footer: "border-t border-[#EFEAEB] bg-[#FAFAFA]",
+    footerLink: "text-[#C2607A] hover:underline",
+  },
+};
+
+// Tema light dipakai untuk portal user; admin/role lain tetap dark seperti semula.
+const LIGHT_ICON_CLASS = "border-[#F4BBC9]/50 bg-[#FDF0F4] text-[#C2607A]";
+const LIGHT_CHIP_CLASS = "border-[#EFEAEB] bg-[#FAFAFA] text-[#8C8388]";
+
+export default function NotificationBell({ notificationsHref, variant }) {
   const { user } = useAuth();
   const router = useRouter();
   const containerRef = useRef(null);
@@ -51,6 +133,10 @@ export default function NotificationBell({ notificationsHref }) {
   const [error, setError] = useState("");
   const [markingAll, setMarkingAll] = useState(false);
   const [busyId, setBusyId] = useState(null);
+
+  const resolvedVariant = variant || (user?.role === "user" ? "light" : "dark");
+  const isLight = resolvedVariant === "light";
+  const t = THEMES[isLight ? "light" : "dark"];
 
   const targetPageHref =
     notificationsHref || getNotificationsPagePath(user?.role);
@@ -221,18 +307,11 @@ export default function NotificationBell({ notificationsHref }) {
         aria-label="Buka notifikasi"
         aria-expanded={open}
         aria-haspopup="true"
-        className={`relative flex h-9 w-9 items-center justify-center rounded-lg border transition ${
-          open
-            ? "border-[#F191AC]/60 bg-[#F191AC]/10 text-[#F6A6BB]"
-            : "border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900 hover:text-white"
-        }`}
+        className={`${t.triggerBase} ${open ? t.triggerOpen : t.triggerClosed}`}
       >
-        <Bell size={17} />
+        <Bell size={18} />
         {unreadCount > 0 && (
-          <span
-            data-testid="notification-unread-badge"
-            className="absolute -right-1.5 -top-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-[#F191AC] px-1 py-0.5 text-[10px] font-bold leading-none text-[#24151B] shadow-md"
-          >
+          <span data-testid="notification-unread-badge" className={t.badge}>
             {badgeText}
           </span>
         )}
@@ -242,15 +321,19 @@ export default function NotificationBell({ notificationsHref }) {
         <div
           role="dialog"
           aria-label="Daftar Notifikasi"
-          className="absolute right-0 z-50 mt-2.5 w-[calc(100vw-2rem)] max-w-[390px] overflow-hidden rounded-2xl border border-zinc-800 bg-[#101016] text-zinc-100 shadow-2xl shadow-black/60"
+          className={`absolute right-0 z-50 mt-2.5 w-[calc(100vw-2rem)] max-w-[390px] overflow-hidden rounded-2xl ${t.panel}`}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-4 py-3">
+          <div
+            className={`flex items-center justify-between gap-2 px-4 py-3 ${t.head}`}
+          >
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-white">
+              <span className={`text-sm font-semibold ${t.title}`}>
                 Notifikasi
               </span>
               {unreadCount > 0 && (
-                <span className="rounded-full bg-[#F191AC]/20 px-2 py-0.5 text-[11px] font-semibold text-[#F6A6BB]">
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${t.newChip}`}
+                >
                   {unreadCount} baru
                 </span>
               )}
@@ -262,7 +345,7 @@ export default function NotificationBell({ notificationsHref }) {
                 onClick={loadDropdownNotifications}
                 disabled={loading}
                 aria-label="Muat ulang notifikasi"
-                className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 disabled:opacity-50"
+                className={`rounded-lg p-1.5 transition disabled:opacity-50 ${t.refresh}`}
               >
                 <RefreshCw
                   size={14}
@@ -273,7 +356,7 @@ export default function NotificationBell({ notificationsHref }) {
                 type="button"
                 onClick={handleMarkAllAsRead}
                 disabled={markingAll || unreadCount === 0}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-[#F191AC]/40 hover:text-[#F6A6BB] disabled:cursor-not-allowed disabled:opacity-40"
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${t.markAll}`}
               >
                 {markingAll ? (
                   <Loader2 size={12} className="animate-spin" />
@@ -285,19 +368,27 @@ export default function NotificationBell({ notificationsHref }) {
             </div>
           </div>
 
-          <div className="max-h-[380px] overflow-y-auto divide-y divide-zinc-800/80">
+          <div className={`max-h-[380px] overflow-y-auto divide-y ${t.divide}`}>
             {loading && (
               <div className="space-y-3 p-4">
                 {[0, 1, 2].map((idx) => (
                   <div
                     key={idx}
-                    className="flex gap-3 rounded-xl border border-zinc-800/60 bg-zinc-950/50 p-3"
+                    className={`flex gap-3 rounded-xl border p-3 ${t.skelItem}`}
                   >
-                    <div className="h-8 w-8 shrink-0 rounded-lg bg-zinc-800 animate-pulse" />
+                    <div
+                      className={`h-8 w-8 shrink-0 animate-pulse rounded-lg ${t.skelBlock}`}
+                    />
                     <div className="flex-1 space-y-2">
-                      <div className="h-3 w-2/3 rounded bg-zinc-800 animate-pulse" />
-                      <div className="h-2.5 w-full rounded bg-zinc-800/70 animate-pulse" />
-                      <div className="h-2 w-1/3 rounded bg-zinc-800/50 animate-pulse" />
+                      <div
+                        className={`h-3 w-2/3 animate-pulse rounded ${t.skelBlock}`}
+                      />
+                      <div
+                        className={`h-2.5 w-full animate-pulse rounded ${t.skelBlockSoft}`}
+                      />
+                      <div
+                        className={`h-2 w-1/3 animate-pulse rounded ${t.skelBlockSoft}`}
+                      />
                     </div>
                   </div>
                 ))}
@@ -306,12 +397,12 @@ export default function NotificationBell({ notificationsHref }) {
 
             {!loading && error && (
               <div className="flex flex-col items-center justify-center gap-2 px-5 py-8 text-center">
-                <AlertCircle size={24} className="text-rose-400" />
-                <p className="text-xs text-rose-300">{error}</p>
+                <AlertCircle size={24} className={t.errorIcon} />
+                <p className={`text-xs ${t.errorText}`}>{error}</p>
                 <button
                   type="button"
                   onClick={loadDropdownNotifications}
-                  className="mt-1 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-900"
+                  className={`mt-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${t.retry}`}
                 >
                   Coba lagi
                 </button>
@@ -320,13 +411,15 @@ export default function NotificationBell({ notificationsHref }) {
 
             {!loading && !error && notifications.length === 0 && (
               <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full border border-zinc-800 bg-zinc-950 text-zinc-500">
+                <div
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border ${t.emptyCircle}`}
+                >
                   <Bell size={18} />
                 </div>
-                <p className="text-sm font-medium text-zinc-300">
+                <p className={`text-sm font-medium ${t.emptyTitle}`}>
                   Belum ada notifikasi
                 </p>
-                <p className="text-xs text-zinc-500">
+                <p className={`text-xs ${t.emptyDesc}`}>
                   Pembaruan konser, pembayaran, dan tiket Anda akan muncul di sini.
                 </p>
               </div>
@@ -339,6 +432,8 @@ export default function NotificationBell({ notificationsHref }) {
                   NOTIFICATION_TYPE_META[item.type] ||
                   NOTIFICATION_TYPE_META.event_updated;
                 const Icon = TYPE_ICONS[item.type] || Bell;
+                const iconClass = isLight ? LIGHT_ICON_CLASS : meta.badgeClass;
+                const chipClass = isLight ? LIGHT_CHIP_CLASS : meta.badgeClass;
 
                 return (
                   <div
@@ -353,20 +448,18 @@ export default function NotificationBell({ notificationsHref }) {
                       }
                     }}
                     className={`group flex cursor-pointer items-start gap-3 px-4 py-3.5 text-left transition ${
-                      item.is_read
-                        ? "bg-transparent hover:bg-zinc-900/50"
-                        : "bg-[#F191AC]/[0.06] hover:bg-[#F191AC]/[0.11]"
+                      item.is_read ? t.itemRead : t.itemUnread
                     }`}
                   >
                     <div
-                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${meta.badgeClass}`}
+                      className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${iconClass}`}
                     >
                       <Icon size={15} />
                     </div>
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex min-w-0 items-center gap-1.5">
                           {!item.is_read && (
                             <span
                               aria-label="Belum dibaca"
@@ -375,26 +468,26 @@ export default function NotificationBell({ notificationsHref }) {
                           )}
                           <p
                             className={`truncate text-xs ${
-                              item.is_read
-                                ? "font-medium text-zinc-300"
-                                : "font-semibold text-white"
+                              item.is_read ? t.titleRead : t.titleUnread
                             }`}
                           >
                             {item.title}
                           </p>
                         </div>
-                        <span className="shrink-0 text-[10px] text-zinc-500">
+                        <span className={`shrink-0 text-[10px] ${t.time}`}>
                           {formatNotificationTime(item.created_at)}
                         </span>
                       </div>
 
-                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                      <p
+                        className={`mt-1 line-clamp-2 text-xs leading-relaxed ${t.message}`}
+                      >
                         {item.message}
                       </p>
 
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${chipClass}`}
                         >
                           {meta.label}
                         </span>
@@ -404,7 +497,7 @@ export default function NotificationBell({ notificationsHref }) {
                             type="button"
                             onClick={(e) => handleMarkAsRead(item, e)}
                             disabled={busyId === item.id}
-                            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[#F6A6BB] transition hover:bg-[#F191AC]/15 disabled:opacity-50"
+                            className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium transition disabled:opacity-50 ${t.markRead}`}
                           >
                             {busyId === item.id ? (
                               <Loader2 size={11} className="animate-spin" />
@@ -421,11 +514,11 @@ export default function NotificationBell({ notificationsHref }) {
               })}
           </div>
 
-          <div className="border-t border-zinc-800 bg-zinc-950/70 px-4 py-2.5 text-center">
+          <div className={`px-4 py-2.5 text-center ${t.footer}`}>
             <Link
               href={targetPageHref}
               onClick={() => setOpen(false)}
-              className="inline-block text-xs font-semibold text-[#F6A6BB] transition hover:text-[#F191AC]"
+              className={`inline-block text-xs font-semibold transition ${t.footerLink}`}
             >
               Lihat semua notifikasi →
             </Link>

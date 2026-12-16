@@ -1,41 +1,84 @@
+// app/user/dashboard/page.jsx
 "use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Bell,
   CalendarDays,
   ChevronRight,
+  MapPin,
+  Search,
   ShoppingBag,
   Ticket,
+  X,
 } from "lucide-react";
 
 import { getToken } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 import {
-  fetchNotifications,
-  formatNotificationTime,
-} from "../../../lib/notification-api";
+  API_BASE,
+  formatEventDate,
+  formatPrice,
+  isPastEvent,
+  resolveEventImage,
+  sortEvents,
+} from "../../../lib/event-utils";
+import EventCard, {
+  EventCardSkeleton,
+  EventCover,
+} from "../../../components/user/EventCard";
 
-const RAW_API_BASE = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/+$/, "");
+function FeaturedEvent({ ev }) {
+  const price = formatPrice(ev.price);
+  return (
+    <Link
+      href={`/user/events/${ev.id}`}
+      className="group relative mb-8 block h-56 overflow-hidden rounded-3xl bg-[#1F1A1C] sm:h-72"
+    >
+      <div className="absolute inset-0">
+        <EventCover
+          src={resolveEventImage(ev)}
+          alt={ev.title}
+          variant="hero"
+        />
+      </div>
+      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
 
-const API_BASE = /\/api$/i.test(RAW_API_BASE)
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
+      <div className="absolute inset-x-0 bottom-0 flex flex-col gap-3 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7">
+        <div className="min-w-0">
+          <span className="mb-2 inline-block rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
+            Event Pilihan
+          </span>
+          <h2 className="truncate text-xl font-bold text-white sm:text-3xl">
+            {ev.title}
+          </h2>
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-white/85">
+            <span className="inline-flex items-center gap-1.5">
+              <CalendarDays size={14} />
+              {formatEventDate(ev.event_date)}
+            </span>
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <MapPin size={14} className="shrink-0" />
+              <span className="truncate">{ev.venue || "Venue segera diumumkan"}</span>
+            </span>
+          </p>
+        </div>
+
+        <span className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#1F1A1C] transition group-hover:bg-[#FDF0F4] sm:self-auto">
+          {price ? `Beli • ${price}` : "Lihat Event"}
+          <ChevronRight size={15} />
+        </span>
+      </div>
+    </Link>
+  );
+}
 
 export default function UserDashboardPage() {
   const { user } = useAuth();
-  const [summary, setSummary] = useState({
-    eventsCount: 0,
-    ordersCount: 0,
-    ticketsCount: 0,
-    unreadCount: 0,
-    recentEvents: [],
-    recentNotifications: [],
-  });
+  const [events, setEvents] = useState([]);
+  const [counts, setCounts] = useState({ orders: 0, tickets: 0 });
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     if (!user) return undefined;
@@ -43,47 +86,36 @@ export default function UserDashboardPage() {
 
     async function load() {
       const token = getToken();
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
       try {
-        const [eventsRes, ordersRes, ticketsRes, notifData] = await Promise.all([
+        const [eventsRes, ordersRes, ticketsRes] = await Promise.all([
           fetch(`${API_BASE}/events`, { cache: "no-store" })
             .then((r) => r.json())
             .catch(() => ({ data: [] })),
           fetch(`${API_BASE}/orders/my`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            headers: authHeaders,
             cache: "no-store",
           })
             .then((r) => r.json())
             .catch(() => ({ data: [] })),
           fetch(`${API_BASE}/tickets`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            headers: authHeaders,
             cache: "no-store",
           })
             .then((r) => r.json())
             .catch(() => ({ data: [] })),
-          fetchNotifications({ page: 1, perPage: 4 }).catch(() => ({
-            notifications: [],
-            unread_count: 0,
-          })),
         ]);
 
         if (!active) return;
 
-        const publishedEvents = Array.isArray(eventsRes?.data)
+        const published = Array.isArray(eventsRes?.data)
           ? eventsRes.data.filter((e) => e.publish_status === "published")
           : [];
         const orders = Array.isArray(ordersRes?.data) ? ordersRes.data : [];
         const tickets = Array.isArray(ticketsRes?.data) ? ticketsRes.data : [];
 
-        setSummary({
-          eventsCount: publishedEvents.length,
-          ordersCount: orders.length,
-          ticketsCount: tickets.length,
-          unreadCount: Number(notifData?.unread_count || 0),
-          recentEvents: publishedEvents.slice(0, 4),
-          recentNotifications: Array.isArray(notifData?.notifications)
-            ? notifData.notifications
-            : [],
-        });
+        setEvents(sortEvents(published));
+        setCounts({ orders: orders.length, tickets: tickets.length });
       } finally {
         if (active) setLoading(false);
       }
@@ -95,163 +127,159 @@ export default function UserDashboardPage() {
     };
   }, [user]);
 
-  const cards = [
-    {
-      label: "Event Tersedia",
-      value: summary.eventsCount,
-      href: "/user/events",
-      icon: CalendarDays,
-      accent: "text-[#F6A6BB]",
-    },
-    {
-      label: "Pesanan Saya",
-      value: summary.ordersCount,
-      href: "/user/orders",
-      icon: ShoppingBag,
-      accent: "text-emerald-400",
-    },
-    {
-      label: "Tiket Saya",
-      value: summary.ticketsCount,
-      href: "/user/tickets",
-      icon: Ticket,
-      accent: "text-violet-400",
-    },
-    {
-      label: "Notifikasi Baru",
-      value: summary.unreadCount,
-      href: "/user/notifications",
-      icon: Bell,
-      accent: "text-amber-400",
-    },
+  const displayName = user?.name || user?.full_name || user?.username || "";
+  const rawFirst = displayName.trim().split(" ")[0] || "";
+  const firstName = rawFirst.charAt(0).toUpperCase() + rawFirst.slice(1);
+
+  const keyword = searchQuery.trim().toLowerCase();
+  const isSearching = keyword.length > 0;
+
+  const searchResults = events.filter(
+    (ev) =>
+      (ev.title || "").toLowerCase().includes(keyword) ||
+      (ev.venue || "").toLowerCase().includes(keyword)
+  );
+
+  // Event Pilihan hanya untuk event yang belum lewat
+  const featured =
+    !isSearching && events.length > 0 && !isPastEvent(events[0])
+      ? events[0]
+      : null;
+  const noUpcoming =
+    !loading && !isSearching && events.length > 0 && !featured;
+
+  const gridEvents = isSearching
+    ? searchResults
+    : events.slice(featured ? 1 : 0, 7);
+
+  const stats = [
+    { label: "Event", value: events.length, href: "/user/events", icon: CalendarDays },
+    { label: "Pesanan", value: counts.orders, href: "/user/orders", icon: ShoppingBag },
+    { label: "Tiket", value: counts.tickets, href: "/user/tickets", icon: Ticket },
   ];
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-8">
-      <div className="mb-6">
-        <h2 className="font-display text-2xl font-bold text-white">
-          Halo, {user?.full_name || "Fans"}
-        </h2>
-        <p className="mt-1 text-sm text-zinc-400">
-          Pantau konser terbaru, pesanan, tiket QR, dan notifikasi akunmu di satu tempat.
-        </p>
-      </div>
+      {/* Greeting + Search (satu baris) */}
+      <section className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="truncate text-xl font-bold text-[#1F1A1C]">
+            Halo{firstName ? `, ${firstName}` : ""}
+          </h2>
+          <p className="mt-0.5 text-sm text-[#8C8388]">
+            Mau nonton konser apa hari ini?
+          </p>
+        </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Link
-              key={card.label}
-              href={card.href}
-              className="group rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5 transition hover:border-[#F191AC]/40 hover:bg-zinc-900/60"
+        <div className="relative w-full sm:w-80 lg:w-96">
+          <Search
+            size={17}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#A1A1AA]"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Cari konser, artis, atau venue"
+            className="w-full rounded-xl border border-[#EFEAEB] bg-white py-2.5 pl-10 pr-9 text-sm text-[#1F1A1C] outline-none transition placeholder:text-[#A1A1AA] focus:border-[#F191AC] focus:ring-4 focus:ring-[#F191AC]/15"
+          />
+          {searchQuery.length > 0 && (
+            <button
+              onClick={() => setSearchQuery("")}
+              aria-label="Hapus pencarian"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#8C8388] hover:bg-[#F3F4F6]"
             >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10.5px] uppercase tracking-widest text-zinc-500">
-                  {card.label}
-                </span>
-                <Icon size={17} className={card.accent} />
-              </div>
-              <div className="font-display mt-3 text-3xl font-bold text-white">
-                {loading ? "—" : card.value}
-              </div>
-              <div className="mt-2 inline-flex items-center gap-1 text-xs text-zinc-400 group-hover:text-[#F6A6BB]">
-                <span>Lihat detail</span>
-                <ChevronRight size={13} />
-              </div>
-            </Link>
-          );
-        })}
-      </div>
+              <X size={15} />
+            </button>
+          )}
+        </div>
+      </section>
 
-      <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">
-              Konser Terbaru
-            </h3>
+      {/* Stat chips */}
+      {!isSearching && (
+        <section className="mb-6 flex flex-wrap items-center gap-2">
+          {stats.map((s) => {
+            const Icon = s.icon;
+            return (
+              <Link
+                key={s.label}
+                href={s.href}
+                className="inline-flex items-center gap-2 rounded-full border border-[#EFEAEB] bg-white px-3.5 py-1.5 text-sm transition hover:border-[#F4BBC9] hover:bg-[#FDF7F9]"
+              >
+                <Icon size={15} className="text-[#C2607A]" />
+                <span className="font-bold text-[#1F1A1C]">
+                  {loading ? "–" : s.value}
+                </span>
+                <span className="text-[#8C8388]">{s.label}</span>
+              </Link>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Featured / notice kalau tidak ada event mendatang */}
+      {!loading && featured && <FeaturedEvent ev={featured} />}
+
+      {noUpcoming && (
+        <div className="mb-8 flex items-center gap-3 rounded-2xl border border-[#EFEAEB] bg-white px-5 py-4">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FDF0F4] text-[#C2607A]">
+            <CalendarDays size={18} />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[#1F1A1C]">
+              Belum ada event mendatang
+            </p>
+            <p className="text-xs text-[#8C8388]">
+              Event yang sudah selesai masih bisa kamu lihat di bawah.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Event list */}
+      <section>
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-bold text-[#1F1A1C]">
+            {isSearching ? `Hasil untuk "${searchQuery.trim()}"` : "Jelajahi Event"}
+          </h2>
+          {!isSearching && (
             <Link
               href="/user/events"
-              className="text-xs font-medium text-[#F6A6BB] hover:underline"
+              className="inline-flex items-center text-sm font-semibold text-[#C2607A] hover:underline"
             >
-              Lihat semua
+              Lihat semua <ChevronRight size={15} />
             </Link>
-          </div>
+          )}
+        </div>
 
-          <div className="mt-4 space-y-3">
-            {!loading && summary.recentEvents.length === 0 && (
-              <p className="py-6 text-center text-xs text-zinc-500">
-                Belum ada event yang dipublikasikan.
-              </p>
-            )}
-
-            {summary.recentEvents.map((ev) => (
-              <Link
-                key={ev.id}
-                href={`/user/events?eventId=${ev.id}`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-[#0a0a0e] p-3.5 transition hover:border-[#F191AC]/40"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-white">
-                    {ev.title}
-                  </p>
-                  <p className="mt-0.5 text-xs text-zinc-400">
-                    {ev.event_date || "-"}
-                    {ev.start_time ? ` · ${ev.start_time.slice(0, 5)} WIB` : ""}
-                  </p>
-                </div>
-                <ChevronRight size={15} className="shrink-0 text-zinc-500" />
-              </Link>
+        {loading && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <EventCardSkeleton key={i} />
             ))}
           </div>
-        </section>
+        )}
 
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-white">
-              Notifikasi Terbaru
-            </h3>
-            <Link
-              href="/user/notifications"
-              className="text-xs font-medium text-[#F6A6BB] hover:underline"
-            >
-              Semua notifikasi
-            </Link>
+        {!loading && gridEvents.length === 0 && !featured && (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#EFEAEB] bg-white py-14 text-center">
+            <CalendarDays size={32} className="text-[#A1A1AA]" />
+            <p className="mt-3 text-sm font-medium text-[#1F1A1C]">
+              {isSearching ? "Event tidak ditemukan" : "Belum ada event"}
+            </p>
+            <p className="mt-1 text-xs text-[#8C8388]">
+              {isSearching ? "Coba kata kunci lain." : "Cek lagi nanti ya."}
+            </p>
           </div>
+        )}
 
-          <div className="mt-4 space-y-3">
-            {!loading && summary.recentNotifications.length === 0 && (
-              <p className="py-6 text-center text-xs text-zinc-500">
-                Belum ada notifikasi.
-              </p>
-            )}
-
-            {summary.recentNotifications.map((item) => (
-              <Link
-                key={item.id}
-                href="/user/notifications"
-                className={`block rounded-xl border p-3.5 transition ${
-                  item.is_read
-                    ? "border-zinc-800/80 bg-[#0a0a0e]"
-                    : "border-[#F191AC]/35 bg-[#F191AC]/[0.06]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-sm font-medium text-white">
-                    {item.title}
-                  </p>
-                  <span className="shrink-0 text-[10px] text-zinc-500">
-                    {formatNotificationTime(item.created_at)}
-                  </span>
-                </div>
-                <p className="mt-1 line-clamp-2 text-xs text-zinc-400">
-                  {item.message}
-                </p>
-              </Link>
+        {!loading && gridEvents.length > 0 && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {gridEvents.map((ev) => (
+              <EventCard key={ev.id} ev={ev} />
             ))}
           </div>
-        </section>
-      </div>
+        )}
+      </section>
     </main>
   );
 }

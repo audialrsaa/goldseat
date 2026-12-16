@@ -1,25 +1,41 @@
+// app/user/orders/page.jsx
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, RefreshCw, ShoppingBag } from "lucide-react";
 
 import { getToken } from "../../../lib/api";
+import { API_BASE } from "../../../lib/event-utils";
 
-const RAW_API_BASE = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
-).replace(/\/+$/, "");
-
-const API_BASE = /\/api$/i.test(RAW_API_BASE)
-  ? RAW_API_BASE
-  : `${RAW_API_BASE}/api`;
-
-const STATUS_STYLE = {
-  paid: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  pending: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  cancelled: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  expired: "bg-zinc-800 text-zinc-400 border-zinc-700",
+const STATUS_META = {
+  paid: {
+    label: "Dibayar",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  },
+  pending: {
+    label: "Menunggu pembayaran",
+    className: "border-amber-200 bg-amber-50 text-amber-700",
+  },
+  cancelled: {
+    label: "Dibatalkan",
+    className: "border-rose-200 bg-rose-50 text-rose-600",
+  },
+  expired: {
+    label: "Kedaluwarsa",
+    className: "border-[#EFEAEB] bg-[#F3F4F6] text-[#8C8388]",
+  },
 };
+
+function getStatusMeta(status) {
+  return (
+    STATUS_META[status] || {
+      label: status || "-",
+      className: "border-[#EFEAEB] bg-[#F3F4F6] text-[#8C8388]",
+    }
+  );
+}
 
 function formatCurrency(value) {
   return new Intl.NumberFormat("id-ID", {
@@ -27,6 +43,32 @@ function formatCurrency(value) {
     currency: "IDR",
     maximumFractionDigits: 0,
   }).format(Number(value) || 0);
+}
+
+function formatDateTime(value) {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function OrderSkeleton() {
+  return (
+    <div className="flex items-center gap-4 rounded-2xl border border-[#EFEAEB] bg-white p-4">
+      <div className="h-10 w-10 shrink-0 animate-pulse rounded-xl bg-[#F3F4F6]" />
+      <div className="flex-1 space-y-2.5">
+        <div className="h-3.5 w-40 animate-pulse rounded bg-[#F3F4F6]" />
+        <div className="h-3 w-56 animate-pulse rounded bg-[#F3F4F6]" />
+      </div>
+      <div className="h-4 w-24 animate-pulse rounded bg-[#F3F4F6]" />
+    </div>
+  );
 }
 
 function UserOrdersContent() {
@@ -65,15 +107,27 @@ function UserOrdersContent() {
     return () => clearTimeout(timer);
   }, []);
 
+  // Scroll ke pesanan yang di-highlight (datang dari notifikasi via ?orderId=)
+  useEffect(() => {
+    if (loading || !highlightedOrderId) return;
+    const el = document.getElementById(`order-${highlightedOrderId}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [loading, highlightedOrderId]);
+
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 md:px-8">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold text-white">
-            Pesanan Saya
-          </h1>
-          <p className="mt-1 text-sm text-zinc-400">
-            Riwayat transaksi dan status pembayaran pesanan Anda.
+    <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-8">
+      {/* Heading + Refresh */}
+      <section className="mb-6 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="truncate text-xl font-bold text-[#1F1A1C]">
+            Riwayat Pesanan
+          </h2>
+          <p className="mt-0.5 text-sm text-[#8C8388]">
+            {loading
+              ? "Memuat pesanan..."
+              : orders.length > 0
+                ? `${orders.length} pesanan tercatat`
+                : "Status pembayaran semua transaksimu ada di sini."}
           </p>
         </div>
 
@@ -81,88 +135,108 @@ function UserOrdersContent() {
           type="button"
           onClick={loadOrders}
           disabled={loading}
-          className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3.5 py-2 text-xs text-zinc-300 transition hover:bg-zinc-900 disabled:opacity-50"
+          aria-label="Muat ulang"
+          className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[#EFEAEB] bg-white px-3.5 py-2.5 text-xs text-[#1F1A1C] transition hover:border-[#F4BBC9] hover:bg-[#FDF7F9] disabled:opacity-50"
         >
           <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-          <span>Muat ulang</span>
+          <span className="hidden sm:inline">Muat ulang</span>
         </button>
-      </div>
+      </section>
 
       {error && (
-        <div className="mt-5 flex items-center gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
+        <div className="mb-5 flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-600">
           <AlertCircle size={16} />
           <span>{error}</span>
         </div>
       )}
 
       {loading && (
-        <div className="mt-6 space-y-3">
-          {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              className="h-24 rounded-2xl border border-zinc-800 bg-zinc-950/60 animate-pulse"
-            />
+        <div className="space-y-3">
+          {[0, 1, 2].map((i) => (
+            <OrderSkeleton key={i} />
           ))}
         </div>
       )}
 
       {!loading && !error && orders.length === 0 && (
-        <div className="mt-6 flex flex-col items-center rounded-2xl border border-zinc-800 bg-zinc-950/50 p-12 text-center text-sm text-zinc-500">
-          <ShoppingBag size={28} className="mb-3 text-zinc-600" />
-          Belum ada pesanan tercatat.
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#EFEAEB] bg-white py-14 text-center">
+          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF0F4] text-[#C2607A]">
+            <ShoppingBag size={22} />
+          </span>
+          <p className="mt-3 text-sm font-medium text-[#1F1A1C]">
+            Belum ada pesanan
+          </p>
+          <p className="mt-1 text-xs text-[#8C8388]">
+            Pesanan akan muncul di sini setelah kamu membeli tiket.
+          </p>
+          <Link
+            href="/user/events"
+            className="mt-4 inline-flex rounded-xl bg-[#C2607A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#A94F68]"
+          >
+            Cari event
+          </Link>
         </div>
       )}
 
       {!loading && orders.length > 0 && (
-        <div className="mt-6 space-y-3">
+        <div className="space-y-3">
           {orders.map((order) => {
             const isHighlighted =
-              highlightedOrderId && String(order.id) === String(highlightedOrderId);
-            const pillClass =
-              STATUS_STYLE[order.status] ||
-              "bg-zinc-800 text-zinc-300 border-zinc-700";
+              highlightedOrderId &&
+              String(order.id) === String(highlightedOrderId);
+            const status = getStatusMeta(order.status);
+            const itemCount = Array.isArray(order.items)
+              ? order.items.length
+              : 0;
 
             return (
               <div
                 key={order.id}
-                className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center ${
+                id={`order-${order.id}`}
+                className={`scroll-mt-24 rounded-2xl border bg-white p-4 transition ${
                   isHighlighted
-                    ? "border-[#F191AC] bg-[#F191AC]/[0.08] ring-2 ring-[#F191AC]/25"
-                    : "border-zinc-800 bg-zinc-950/60"
+                    ? "border-[#F191AC] ring-2 ring-[#F191AC]/30"
+                    : "border-[#EFEAEB]"
                 }`}
               >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-semibold text-white">
-                      {order.order_number}
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FDF0F4] text-[#C2607A]">
+                      <ShoppingBag size={18} />
                     </span>
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase ${pillClass}`}
-                    >
-                      {order.status}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-sm font-semibold text-[#1F1A1C]">
+                          {order.order_number}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${status.className}`}
+                        >
+                          {status.label}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#8C8388]">
+                        {itemCount} item • {formatDateTime(order.created_at)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="text-left sm:text-right">
+                    <span className="block text-[11px] text-[#8C8388]">
+                      Total
+                    </span>
+                    <span className="text-base font-bold text-[#1F1A1C]">
+                      {formatCurrency(order.total)}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Channel: {order.channel || "online"} · Item:{" "}
-                    {Array.isArray(order.items) ? order.items.length : 0}
-                  </p>
-                  {order.late_settlement && (
-                    <p className="mt-2 text-xs text-amber-300">
-                      Pembayaran terdeteksi setelah pesanan berakhir. Hubungi dukungan untuk rekonsiliasi.
-                    </p>
-                  )}
                 </div>
 
-                <div className="text-left sm:text-right">
-                  <div className="text-sm font-semibold text-white">
-                    {formatCurrency(order.total)}
-                  </div>
-                  <div className="text-[11px] text-zinc-500">
-                    {order.created_at
-                      ? new Date(order.created_at).toLocaleString("id-ID")
-                      : "-"}
-                  </div>
-                </div>
+                {order.late_settlement && (
+                  <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                    Pembayaran terdeteksi setelah pesanan berakhir. Hubungi
+                    dukungan untuk rekonsiliasi.
+                  </p>
+                )}
               </div>
             );
           })}
@@ -176,7 +250,7 @@ export default function UserOrdersPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-8 text-sm text-zinc-500">Memuat pesanan...</div>
+        <div className="p-8 text-sm text-[#8C8388]">Memuat pesanan...</div>
       }
     >
       <UserOrdersContent />

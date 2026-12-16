@@ -1,3 +1,4 @@
+// components/notifications/NotificationsPageContent.jsx
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -46,9 +47,103 @@ const TYPE_ICONS = {
   event_updated: Info,
 };
 
+const THEMES = {
+  dark: {
+    title: "font-display text-2xl font-bold tracking-tight text-white",
+    subtitle: "mt-1 text-sm text-zinc-400",
+    refreshBtn:
+      "border border-zinc-800 bg-zinc-950/80 text-zinc-300 hover:bg-zinc-900 hover:text-white",
+    primaryBtn:
+      "bg-[#F191AC] text-[#24151B] hover:bg-[#F6A6BB]",
+    filterBar: "border border-zinc-800 bg-zinc-950/60",
+    tabActive: "bg-[#F191AC]/20 text-[#F6A6BB] border border-[#F191AC]/35",
+    tabInactive:
+      "border border-transparent text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200",
+    select:
+      "border border-zinc-800 bg-[#0a0a0e] text-zinc-200 focus:border-[#F191AC]/50",
+    errorBox: "border border-rose-500/30 bg-rose-500/10 text-rose-300",
+    errorBtn: "border border-rose-500/30 hover:bg-rose-500/20",
+    skelCard: "border border-zinc-800 bg-zinc-950/60",
+    skelIcon: "bg-zinc-800",
+    skelLine: "bg-zinc-800",
+    skelLineSoft: "bg-zinc-800/70",
+    skelLineFaint: "bg-zinc-800/50",
+    emptyBox: "border border-zinc-800 bg-zinc-950/50",
+    emptyIcon: "border border-zinc-800 bg-zinc-900 text-zinc-500",
+    emptyTitle: "text-zinc-200",
+    emptyDesc: "text-zinc-500",
+    itemRead:
+      "border-zinc-800 bg-zinc-950/50 hover:border-zinc-700 hover:bg-zinc-900/50",
+    itemUnread:
+      "border-[#F191AC]/35 bg-[#F191AC]/[0.06] hover:border-[#F191AC]/55 hover:bg-[#F191AC]/[0.1]",
+    titleRead: "font-medium text-zinc-200",
+    titleUnread: "font-semibold text-white",
+    statusRead: "bg-zinc-800 text-zinc-400",
+    statusUnread: "bg-[#F191AC]/20 text-[#F6A6BB]",
+    message: "text-zinc-300",
+    meta: "text-zinc-500",
+    metaMono: "text-zinc-400",
+    markBtn:
+      "border border-[#F191AC]/35 bg-[#F191AC]/10 text-[#F6A6BB] hover:bg-[#F191AC]/20",
+    deleteBtn:
+      "border border-zinc-800 text-zinc-400 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400",
+    pagerBox: "border border-zinc-800 bg-zinc-950/60 text-zinc-400",
+    pagerBtn:
+      "border border-zinc-800 text-zinc-300 hover:bg-zinc-900",
+  },
+  light: {
+    title: "text-xl font-bold text-[#1F1A1C]",
+    subtitle: "mt-0.5 text-sm text-[#8C8388]",
+    refreshBtn:
+      "border border-[#EFEAEB] bg-white text-[#1F1A1C] hover:border-[#F4BBC9] hover:bg-[#FDF7F9]",
+    primaryBtn: "bg-[#C2607A] text-white hover:bg-[#A94F68]",
+    filterBar: "border border-[#EFEAEB] bg-white",
+    tabActive: "bg-[#FDF0F4] text-[#C2607A] border border-[#F4BBC9]/60",
+    tabInactive:
+      "border border-transparent text-[#8C8388] hover:bg-[#F3F4F6] hover:text-[#1F1A1C]",
+    select:
+      "border border-[#EFEAEB] bg-white text-[#1F1A1C] focus:border-[#F191AC]",
+    errorBox: "border border-rose-200 bg-rose-50 text-rose-600",
+    errorBtn: "border border-rose-200 hover:bg-rose-100",
+    skelCard: "border border-[#EFEAEB] bg-white",
+    skelIcon: "bg-[#F3F4F6]",
+    skelLine: "bg-[#F3F4F6]",
+    skelLineSoft: "bg-[#F3F4F6]",
+    skelLineFaint: "bg-[#F3F4F6]",
+    emptyBox: "border border-dashed border-[#EFEAEB] bg-white",
+    emptyIcon: "bg-[#FDF0F4] text-[#C2607A]",
+    emptyTitle: "text-[#1F1A1C]",
+    emptyDesc: "text-[#8C8388]",
+    itemRead: "border-[#EFEAEB] bg-white hover:border-[#F4BBC9]",
+    itemUnread: "border-[#F4BBC9] bg-[#FDF7F9] hover:border-[#F191AC]",
+    titleRead: "font-medium text-[#6B6468]",
+    titleUnread: "font-semibold text-[#1F1A1C]",
+    statusRead: "bg-[#F3F4F6] text-[#8C8388]",
+    statusUnread: "bg-[#FDF0F4] text-[#C2607A]",
+    message: "text-[#6B6468]",
+    meta: "text-[#A1A1AA]",
+    metaMono: "text-[#8C8388]",
+    markBtn:
+      "border border-[#F4BBC9] bg-white text-[#C2607A] hover:bg-[#FDF0F4]",
+    deleteBtn:
+      "border border-[#EFEAEB] text-[#8C8388] hover:border-rose-200 hover:bg-rose-50 hover:text-rose-500",
+    pagerBox: "border border-[#EFEAEB] bg-white text-[#8C8388]",
+    pagerBtn:
+      "border border-[#EFEAEB] text-[#1F1A1C] hover:bg-[#F3F4F6]",
+  },
+};
+
+// Portal user: ikon & chip tipe dibuat monokrom pink agar tidak bergantung warna badgeClass (didesain untuk dark).
+const LIGHT_ICON_CLASS = "border-[#F4BBC9]/50 bg-[#FDF0F4] text-[#C2607A]";
+const LIGHT_CHIP_CLASS = "border-[#EFEAEB] bg-[#FAFAFA] text-[#8C8388]";
+
 export default function NotificationsPageContent() {
   const { user } = useAuth();
   const router = useRouter();
+
+  const isLight = user?.role === "user";
+  const t = THEMES[isLight ? "light" : "dark"];
+  const Heading = isLight ? "h2" : "h1";
 
   const [activeTab, setActiveTab] = useState("all");
   const [selectedType, setSelectedType] = useState("");
@@ -68,7 +163,7 @@ export default function NotificationsPageContent() {
 
   const loadList = useCallback(async () => {
     if (!user) return;
-    const currentTab = FILTER_TABS.find((t) => t.id === activeTab);
+    const currentTab = FILTER_TABS.find((tab) => tab.id === activeTab);
 
     setLoading(true);
     setError("");
@@ -204,13 +299,15 @@ export default function NotificationsPageContent() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 md:px-8">
+    <main
+      className={`mx-auto w-full px-4 py-6 sm:px-6 md:px-8 ${
+        isLight ? "max-w-6xl" : "max-w-5xl"
+      }`}
+    >
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-white">
-            Pusat Notifikasi
-          </h1>
-          <p className="mt-1 text-sm text-zinc-400">
+        <div className="min-w-0">
+          <Heading className={t.title}>Pusat Notifikasi</Heading>
+          <p className={t.subtitle}>
             Pantau update konser, status pembayaran, tiket terbit, dan pengingat acara.
           </p>
         </div>
@@ -220,7 +317,7 @@ export default function NotificationsPageContent() {
             type="button"
             onClick={loadList}
             disabled={loading}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3.5 py-2 text-xs font-medium text-zinc-300 transition hover:bg-zinc-900 hover:text-white disabled:opacity-50"
+            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2.5 text-xs font-medium transition disabled:opacity-50 ${t.refreshBtn}`}
           >
             <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
             <span>Muat ulang</span>
@@ -230,7 +327,7 @@ export default function NotificationsPageContent() {
             type="button"
             onClick={handleMarkAllAsRead}
             disabled={markingAll || unreadCount === 0}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#F191AC] px-4 py-2 text-xs font-semibold text-[#24151B] transition hover:bg-[#F6A6BB] disabled:cursor-not-allowed disabled:opacity-40"
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${t.primaryBtn}`}
           >
             {markingAll ? (
               <Loader2 size={14} className="animate-spin" />
@@ -244,7 +341,9 @@ export default function NotificationsPageContent() {
         </div>
       </div>
 
-      <div className="mt-6 flex flex-col justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-3 sm:flex-row sm:items-center">
+      <div
+        className={`mt-6 flex flex-col justify-between gap-3 rounded-2xl p-3 sm:flex-row sm:items-center ${t.filterBar}`}
+      >
         <div className="flex flex-wrap items-center gap-1.5">
           {FILTER_TABS.map((tab) => {
             const active = activeTab === tab.id;
@@ -254,9 +353,7 @@ export default function NotificationsPageContent() {
                 type="button"
                 onClick={() => handleTabChange(tab.id)}
                 className={`rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
-                  active
-                    ? "bg-[#F191AC]/20 text-[#F6A6BB] border border-[#F191AC]/35"
-                    : "border border-transparent text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                  active ? t.tabActive : t.tabInactive
                 }`}
               >
                 {tab.label}
@@ -272,7 +369,7 @@ export default function NotificationsPageContent() {
           aria-label="Filter tipe notifikasi"
           value={selectedType}
           onChange={handleTypeChange}
-          className="rounded-xl border border-zinc-800 bg-[#0a0a0e] px-3 py-1.5 text-xs text-zinc-200 outline-none focus:border-[#F191AC]/50"
+          className={`rounded-xl px-3 py-2 text-xs outline-none ${t.select}`}
         >
           <option value="">Semua Tipe</option>
           {Object.entries(NOTIFICATION_TYPE_META).map(([key, meta]) => (
@@ -286,7 +383,7 @@ export default function NotificationsPageContent() {
       {error && (
         <div
           role="alert"
-          className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300"
+          className={`mt-4 flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm ${t.errorBox}`}
         >
           <div className="flex items-center gap-2.5">
             <AlertCircle size={17} className="shrink-0" />
@@ -295,7 +392,7 @@ export default function NotificationsPageContent() {
           <button
             type="button"
             onClick={loadList}
-            className="shrink-0 rounded-lg border border-rose-500/30 px-3 py-1 text-xs font-medium hover:bg-rose-500/20"
+            className={`shrink-0 rounded-lg px-3 py-1 text-xs font-medium ${t.errorBtn}`}
           >
             Coba lagi
           </button>
@@ -305,28 +402,35 @@ export default function NotificationsPageContent() {
       <div className="mt-5 space-y-3">
         {loading &&
           [0, 1, 2, 3].map((idx) => (
-            <div
-              key={idx}
-              className="flex gap-4 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-4"
-            >
-              <div className="h-10 w-10 shrink-0 rounded-xl bg-zinc-800 animate-pulse" />
+            <div key={idx} className={`flex gap-4 rounded-2xl p-4 ${t.skelCard}`}>
+              <div
+                className={`h-10 w-10 shrink-0 animate-pulse rounded-xl ${t.skelIcon}`}
+              />
               <div className="flex-1 space-y-2.5">
-                <div className="h-4 w-1/3 rounded bg-zinc-800 animate-pulse" />
-                <div className="h-3 w-5/6 rounded bg-zinc-800/70 animate-pulse" />
-                <div className="h-3 w-1/4 rounded bg-zinc-800/50 animate-pulse" />
+                <div className={`h-4 w-1/3 animate-pulse rounded ${t.skelLine}`} />
+                <div
+                  className={`h-3 w-5/6 animate-pulse rounded ${t.skelLineSoft}`}
+                />
+                <div
+                  className={`h-3 w-1/4 animate-pulse rounded ${t.skelLineFaint}`}
+                />
               </div>
             </div>
           ))}
 
         {!loading && !error && notifications.length === 0 && (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-950/50 px-6 py-16 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900 text-zinc-500">
+          <div
+            className={`flex flex-col items-center justify-center rounded-2xl px-6 py-16 text-center ${t.emptyBox}`}
+          >
+            <div
+              className={`flex h-14 w-14 items-center justify-center rounded-2xl ${t.emptyIcon}`}
+            >
               <Bell size={24} />
             </div>
-            <h2 className="mt-4 text-base font-semibold text-zinc-200">
+            <h2 className={`mt-4 text-base font-semibold ${t.emptyTitle}`}>
               Tidak ada notifikasi
             </h2>
-            <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-500">
+            <p className={`mt-1 max-w-sm text-xs leading-relaxed ${t.emptyDesc}`}>
               {activeTab === "unread"
                 ? "Semua notifikasi Anda sudah dibaca."
                 : "Belum ada aktivitas konser, pembayaran, atau tiket yang tercatat."}
@@ -340,6 +444,8 @@ export default function NotificationsPageContent() {
               NOTIFICATION_TYPE_META[item.type] ||
               NOTIFICATION_TYPE_META.event_updated;
             const Icon = TYPE_ICONS[item.type] || Bell;
+            const iconClass = isLight ? LIGHT_ICON_CLASS : meta.badgeClass;
+            const chipClass = isLight ? LIGHT_CHIP_CLASS : meta.badgeClass;
 
             return (
               <div
@@ -354,14 +460,12 @@ export default function NotificationsPageContent() {
                   }
                 }}
                 className={`group flex cursor-pointer flex-col justify-between gap-4 rounded-2xl border p-4 transition sm:flex-row sm:items-start ${
-                  item.is_read
-                    ? "border-zinc-800 bg-zinc-950/50 hover:border-zinc-700 hover:bg-zinc-900/50"
-                    : "border-[#F191AC]/35 bg-[#F191AC]/[0.06] hover:border-[#F191AC]/55 hover:bg-[#F191AC]/[0.1]"
+                  item.is_read ? t.itemRead : t.itemUnread
                 }`}
               >
                 <div className="flex min-w-0 items-start gap-3.5">
                   <div
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${meta.badgeClass}`}
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${iconClass}`}
                   >
                     <Icon size={18} />
                   </div>
@@ -373,37 +477,35 @@ export default function NotificationsPageContent() {
                       )}
                       <h3
                         className={`text-sm ${
-                          item.is_read
-                            ? "font-medium text-zinc-200"
-                            : "font-semibold text-white"
+                          item.is_read ? t.titleRead : t.titleUnread
                         }`}
                       >
                         {item.title}
                       </h3>
                       <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${meta.badgeClass}`}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${chipClass}`}
                       >
                         {meta.label}
                       </span>
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          item.is_read
-                            ? "bg-zinc-800 text-zinc-400"
-                            : "bg-[#F191AC]/20 text-[#F6A6BB]"
+                          item.is_read ? t.statusRead : t.statusUnread
                         }`}
                       >
                         {item.is_read ? "Sudah dibaca" : "Belum dibaca"}
                       </span>
                     </div>
 
-                    <p className="mt-1.5 text-sm leading-relaxed text-zinc-300">
+                    <p className={`mt-1.5 text-sm leading-relaxed ${t.message}`}>
                       {item.message}
                     </p>
 
-                    <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-zinc-500">
+                    <div
+                      className={`mt-2.5 flex flex-wrap items-center gap-3 text-xs ${t.meta}`}
+                    >
                       <span>{formatNotificationTime(item.created_at)}</span>
                       {item.data?.order_number && (
-                        <span className="font-mono text-[11px] text-zinc-400">
+                        <span className={`font-mono text-[11px] ${t.metaMono}`}>
                           Order: {item.data.order_number}
                         </span>
                       )}
@@ -420,7 +522,7 @@ export default function NotificationsPageContent() {
                       type="button"
                       onClick={(e) => handleMarkAsRead(item, e)}
                       disabled={busyId === item.id}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#F191AC]/35 bg-[#F191AC]/10 px-3 py-1.5 text-xs font-medium text-[#F6A6BB] transition hover:bg-[#F191AC]/20 disabled:opacity-50"
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 ${t.markBtn}`}
                     >
                       {busyId === item.id ? (
                         <Loader2 size={13} className="animate-spin" />
@@ -436,7 +538,7 @@ export default function NotificationsPageContent() {
                     onClick={(e) => handleDelete(item, e)}
                     disabled={busyId === item.id}
                     aria-label="Hapus notifikasi"
-                    className="inline-flex items-center justify-center rounded-xl border border-zinc-800 p-2 text-zinc-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400 disabled:opacity-50"
+                    className={`inline-flex items-center justify-center rounded-xl p-2 transition disabled:opacity-50 ${t.deleteBtn}`}
                   >
                     <Trash2 size={14} />
                   </button>
@@ -447,7 +549,9 @@ export default function NotificationsPageContent() {
       </div>
 
       {!loading && pagination.total_pages > 1 && (
-        <div className="mt-6 flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-950/60 px-4 py-3 text-xs text-zinc-400">
+        <div
+          className={`mt-6 flex items-center justify-between rounded-2xl px-4 py-3 text-xs ${t.pagerBox}`}
+        >
           <span>
             Halaman {pagination.page} dari {pagination.total_pages} (Total{" "}
             {pagination.total} notifikasi)
@@ -458,7 +562,7 @@ export default function NotificationsPageContent() {
               type="button"
               disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 px-3 py-1.5 text-zinc-300 transition hover:bg-zinc-900 disabled:opacity-40"
+              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition disabled:opacity-40 ${t.pagerBtn}`}
             >
               <ChevronLeft size={14} />
               <span>Prev</span>
@@ -469,7 +573,7 @@ export default function NotificationsPageContent() {
               onClick={() =>
                 setPage((p) => Math.min(pagination.total_pages, p + 1))
               }
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 px-3 py-1.5 text-zinc-300 transition hover:bg-zinc-900 disabled:opacity-40"
+              className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition disabled:opacity-40 ${t.pagerBtn}`}
             >
               <span>Next</span>
               <ChevronRight size={14} />

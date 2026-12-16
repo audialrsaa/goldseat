@@ -144,4 +144,4 @@ def generate_tickets_for_order(
                 ticket
             )
 
-    return tickets
+    return tickets 

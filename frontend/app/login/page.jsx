@@ -1,4 +1,4 @@
-
+// app/login/page.jsx
 "use client";
 
 import { useState, useRef } from "react";
@@ -117,8 +117,7 @@ export default function LoginPage() {
             </h1>
 
             <p className="mt-2 text-sm leading-6 text-[#24151B]/50">
-              Sign in to access the management dashboard and manage
-              concerts, tickets, transactions, and event operations.
+              Sign in to book concert tickets and manage your orders.
             </p>
           </div>
 
@@ -224,6 +223,17 @@ export default function LoginPage() {
             </button>
 
           </form>
+
+          {/* Register */}
+          <p className="mt-6 text-center text-sm text-[#24151B]/60">
+            Don&apos;t have an account?{" "}
+            <Link
+              href="/register"
+              className="font-semibold text-[#E77D9A] transition hover:text-[#24151B]"
+            >
+              Register here
+            </Link>
+          </p>
         </div>
       </section>
 

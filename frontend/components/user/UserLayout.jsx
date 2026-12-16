@@ -1,3 +1,4 @@
+// components/user/UserLayout.jsx
 "use client";
 
 import { useEffect, useState } from "react";
@@ -24,14 +25,14 @@ export default function UserLayout({ children }) {
 
   if (loading || !user || user.role !== "user") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0e] text-sm text-zinc-500">
+      <div className="flex min-h-screen items-center justify-center bg-[#F8F9FA] text-sm text-[#8C8388]">
         Memuat sesi...
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen bg-[#0a0a0e] text-zinc-100">
+    <div className="flex min-h-screen bg-[#F8F9FA] text-[#1F1A1C]">
       <UserSidebar
         isOpen={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
