@@ -4,7 +4,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, RefreshCw, Ticket } from "lucide-react";
+import { AlertCircle, RefreshCw, Tag, Ticket } from "lucide-react";
 
 import { getToken } from "../../../lib/api";
 import { API_BASE } from "../../../lib/event-utils";
@@ -86,7 +86,6 @@ function UserTicketsContent() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Scroll ke tiket yang di-highlight (datang dari notifikasi via ?ticketId=)
   useEffect(() => {
     if (loading || !highlightedTicketId) return;
     const el = document.getElementById(`ticket-${highlightedTicketId}`);
@@ -95,7 +94,6 @@ function UserTicketsContent() {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-8">
-      {/* Heading + Refresh */}
       <section className="mb-6 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate text-xl font-bold text-[#1F1A1C]">
@@ -166,13 +164,17 @@ function UserTicketsContent() {
             const status = getStatusMeta(ticket.status);
             const inactive =
               ticket.status === "used" || ticket.status === "cancelled";
-            const eventTitle = ticket.event_title || ticket.event?.title;
+            const eventTitle =
+              ticket.event_title ||
+              ticket.event?.title ||
+              ticket.ticket_category?.event?.title;
 
             return (
-              <div
+              <Link
                 key={ticket.id}
+                href={`/user/tickets/${ticket.id}`}
                 id={`ticket-${ticket.id}`}
-                className={`flex scroll-mt-24 overflow-hidden rounded-2xl border bg-white transition ${
+                className={`flex scroll-mt-24 overflow-hidden rounded-2xl border bg-white transition hover:border-[#F4BBC9] hover:shadow-sm ${
                   isHighlighted
                     ? "border-[#F191AC] ring-2 ring-[#F191AC]/30"
                     : "border-[#EFEAEB]"
@@ -194,10 +196,20 @@ function UserTicketsContent() {
                       {eventTitle}
                     </p>
                   )}
-                  <div className="mt-0.5 flex flex-wrap items-center justify-between gap-2">
+
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-[#1F1A1C]">
                       {ticket.ticket_number}
                     </span>
+                    {ticket.ticket_category_name && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#FDF0F4] px-2 py-0.5 text-[10px] font-semibold text-[#C2607A]">
+                        <Tag size={10} />
+                        {ticket.ticket_category_name}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-1 flex justify-end">
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${status.className}`}
                     >
@@ -205,7 +217,7 @@ function UserTicketsContent() {
                     </span>
                   </div>
 
-                  <dl className="mt-3 space-y-1 text-xs">
+                  <dl className="mt-2 space-y-1 text-xs">
                     <div className="flex gap-2">
                       <dt className="w-14 shrink-0 text-[#8C8388]">Pemilik</dt>
                       <dd className="truncate text-[#1F1A1C]">
@@ -220,7 +232,7 @@ function UserTicketsContent() {
                     </div>
                   </dl>
                 </div>
-              </div>
+              </Link>
             );
           })}
         </div>

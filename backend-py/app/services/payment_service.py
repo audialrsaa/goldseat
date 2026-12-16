@@ -25,6 +25,13 @@ def create_snap_transaction(
 
     snap = get_midtrans_client()
 
+    # URL tujuan setelah user selesai bayar di Midtrans.
+    # Sesuaikan base URL dengan alamat frontend kamu.
+    frontend_base = (
+        current_app.config.get("FRONTEND_BASE_URL")
+        or "http://localhost:3000"
+    ).rstrip("/")
+
     parameter = {
         "transaction_details": {
             "order_id": str(order_id),
@@ -36,30 +43,24 @@ def create_snap_transaction(
         },
 
         "customer_details": {
-            "first_name": customer.get(
-                "first_name"
-            ),
+            "first_name": customer.get("first_name"),
+            "last_name": customer.get("last_name"),
+            "email": customer.get("email"),
+            "phone": customer.get("phone"),
+        },
 
-            "last_name": customer.get(
-                "last_name"
-            ),
-
-            "email": customer.get(
-                "email"
-            ),
-
-            "phone": customer.get(
-                "phone"
-            )
+        # >>> TAMBAHKAN INI <<<
+        "callbacks": {
+            "finish": f"{frontend_base}/user/orders",
+            "error": f"{frontend_base}/user/orders",
+            "unfinish": f"{frontend_base}/user/orders",
         },
     }
+
     if expiry is not None:
         parameter["expiry"] = expiry
 
-    transaction = snap.create_transaction(
-        parameter
-    )
-
+    transaction = snap.create_transaction(parameter)
     return transaction
 
 

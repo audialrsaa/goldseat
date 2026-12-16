@@ -9,6 +9,7 @@ import {
   Clock,
   MapPin,
   Music,
+  Tag,
 } from "lucide-react";
 
 import {
@@ -85,6 +86,15 @@ export default function EventCard({ ev, highlighted = false }) {
     >
       <div className="relative aspect-[16/10] overflow-hidden bg-[#F3F4F6]">
         <EventCover src={resolveEventImage(ev)} alt={ev.title} />
+
+        {/* Kategori di pojok kiri atas */}
+        {ev.category_name && !past && (
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-[#C2607A] backdrop-blur">
+            <Tag size={11} />
+            {ev.category_name}
+          </span>
+        )}
+
         {past && (
           <span className="absolute left-3 top-3 rounded-full bg-[#1F1A1C]/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
             Selesai
@@ -108,9 +118,11 @@ export default function EventCard({ ev, highlighted = false }) {
             </>
           )}
         </p>
+
         <h3 className="mt-1.5 truncate text-base font-semibold text-[#1F1A1C]">
           {ev.title}
         </h3>
+
         <p className="mt-1 flex items-center gap-1 text-sm text-[#8C8388]">
           <MapPin size={13} className="shrink-0" />
           <span className="truncate">{ev.venue || "Venue segera diumumkan"}</span>

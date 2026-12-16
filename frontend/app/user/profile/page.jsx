@@ -18,7 +18,6 @@ import { getToken } from "../../../lib/api";
 import { useAuth } from "../../../lib/auth-context";
 import { API_BASE, STORAGE_BASE } from "../../../lib/event-utils";
 
-// href: null = halaman belum ada (tampil "Segera hadir"). Isi href kalau halamannya sudah dibuat.
 const MENU_SECTIONS = [
   {
     title: "Akun",
@@ -27,13 +26,13 @@ const MENU_SECTIONS = [
         label: "Informasi Pribadi",
         desc: "Nama, email, dan foto profil",
         icon: User,
-        href: null, // nanti: "/user/profile/edit"
+        href: "/user/profile/edit?tab=info",
       },
       {
         label: "Ubah Password",
         desc: "Perbarui kata sandi akunmu",
         icon: Lock,
-        href: null, // nanti: "/user/profile/change-password"
+        href: "/user/profile/edit?tab=password",
       },
     ],
   },
@@ -228,7 +227,6 @@ export default function UserProfilePage() {
       </section>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Kartu profil */}
         <aside className="space-y-4 lg:col-span-1">
           <div className="overflow-hidden rounded-2xl border border-[#EFEAEB] bg-white">
             <div className="flex flex-col items-center px-6 pb-6 pt-8 text-center">
@@ -276,7 +274,6 @@ export default function UserProfilePage() {
           </button>
         </aside>
 
-        {/* Menu */}
         <div className="space-y-6 lg:col-span-2">
           {MENU_SECTIONS.map((section) => (
             <div key={section.title}>

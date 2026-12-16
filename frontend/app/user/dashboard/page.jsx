@@ -9,6 +9,7 @@ import {
   MapPin,
   Search,
   ShoppingBag,
+  Tag,
   Ticket,
   X,
 } from "lucide-react";
@@ -46,9 +47,17 @@ function FeaturedEvent({ ev }) {
 
       <div className="absolute inset-x-0 bottom-0 flex flex-col gap-3 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7">
         <div className="min-w-0">
-          <span className="mb-2 inline-block rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
-            Event Pilihan
-          </span>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="inline-block rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
+              Event Pilihan
+            </span>
+            {ev.category_name && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#C2607A]/90 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
+                <Tag size={11} />
+                {ev.category_name}
+              </span>
+            )}
+          </div>
           <h2 className="truncate text-xl font-bold text-white sm:text-3xl">
             {ev.title}
           </h2>
@@ -137,7 +146,8 @@ export default function UserDashboardPage() {
   const searchResults = events.filter(
     (ev) =>
       (ev.title || "").toLowerCase().includes(keyword) ||
-      (ev.venue || "").toLowerCase().includes(keyword)
+      (ev.venue || "").toLowerCase().includes(keyword) ||
+      (ev.category_name || "").toLowerCase().includes(keyword)
   );
 
   // Event Pilihan hanya untuk event yang belum lewat
@@ -160,7 +170,7 @@ export default function UserDashboardPage() {
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-8">
-      {/* Greeting + Search (satu baris) */}
+      {/* Greeting + Search */}
       <section className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h2 className="truncate text-xl font-bold text-[#1F1A1C]">
@@ -217,7 +227,7 @@ export default function UserDashboardPage() {
         </section>
       )}
 
-      {/* Featured / notice kalau tidak ada event mendatang */}
+      {/* Featured */}
       {!loading && featured && <FeaturedEvent ev={featured} />}
 
       {noUpcoming && (

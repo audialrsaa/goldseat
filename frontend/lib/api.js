@@ -1,6 +1,14 @@
+// frontend/lib/api.js
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+const RAW_API_BASE = (
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
+).replace(/\/+$/, "");
+
+const API_BASE_URL = /\/api$/i.test(RAW_API_BASE)
+  ? RAW_API_BASE
+  : `${RAW_API_BASE}/api`;
+
+export const API_BASE = API_BASE_URL;
 
 // Mengolah response backend
 async function handleResponse(res) {
@@ -13,9 +21,7 @@ async function handleResponse(res) {
   }
 
   if (!res.ok) {
-    const error = new Error(
-      data.message || "Terjadi kesalahan, coba lagi"
-    );
+    const error = new Error(data.message || "Terjadi kesalahan, coba lagi");
 
     error.status = res.status;
     error.data = data;
@@ -27,12 +33,7 @@ async function handleResponse(res) {
 }
 
 // REGISTER
-export async function registerUser({
-  full_name,
-  email,
-  phone,
-  password,
-}) {
+export async function registerUser({ full_name, email, phone, password }) {
   const res = await fetch(`${API_BASE_URL}/auth/register`, {
     method: "POST",
     headers: {

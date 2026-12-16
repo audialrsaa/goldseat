@@ -15,6 +15,7 @@ import {
   Mic,
   RefreshCw,
   ShieldCheck,
+  Tag,
   Ticket,
 } from "lucide-react";
 
@@ -27,7 +28,6 @@ import {
 } from "../../../../lib/event-utils";
 import { EventCover } from "../../../../components/user/EventCard";
 
-/** "2026-12-09" -> "Rabu, 9 Desember 2026" */
 function formatLongDate(dateStr) {
   if (!dateStr) return "Tanggal segera diumumkan";
   const d = new Date(dateStr);
@@ -40,7 +40,6 @@ function formatLongDate(dateStr) {
   });
 }
 
-// venue/artist bisa berupa string atau object { name }
 function getVenueName(ev) {
   const v = ev?.venue;
   const name = typeof v === "string" ? v : v?.name;
@@ -110,7 +109,6 @@ function EventDetail({ event }) {
 
   return (
     <>
-      {/* Hero */}
       <div className="relative h-56 overflow-hidden rounded-3xl bg-[#1F1A1C] sm:h-72 lg:h-80">
         <div className="absolute inset-0">
           <EventCover
@@ -122,8 +120,14 @@ function EventDetail({ event }) {
         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
 
         <div className="absolute inset-x-0 bottom-0 p-5 sm:p-7">
-          {(artistName || past) && (
+          {(event.category_name || artistName || past) && (
             <div className="mb-3 flex flex-wrap items-center gap-2">
+              {event.category_name && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C2607A]/90 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
+                  <Tag size={12} />
+                  {event.category_name}
+                </span>
+              )}
               {artistName && (
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
                   <Mic size={12} />
@@ -144,7 +148,6 @@ function EventDetail({ event }) {
       </div>
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Kartu beli (di mobile tampil duluan, di desktop di kanan) */}
         <aside className="order-first lg:order-last lg:col-span-1">
           <div className="rounded-2xl border border-[#EFEAEB] bg-white p-5 lg:sticky lg:top-24">
             <p className="text-xs text-[#8C8388]">
@@ -180,7 +183,6 @@ function EventDetail({ event }) {
           </div>
         </aside>
 
-        {/* Deskripsi + syarat */}
         <div className="space-y-4 lg:col-span-2">
           <ContentCard icon={FileText} title="Deskripsi">
             {event.description || "Belum ada deskripsi untuk event ini."}
@@ -217,13 +219,12 @@ export default function UserEventDetailPage() {
         const json = await res.json().catch(() => ({}));
         if (!active) return;
 
-        if (res.status === 404) return; // event = null -> tampil "tidak ditemukan"
+        if (res.status === 404) return;
         if (!res.ok || !json?.data) {
           throw new Error(json?.message || "Gagal memuat detail event.");
         }
 
         const data = json.data;
-        // Event yang belum dipublikasikan tidak boleh dilihat user
         if (data.publish_status && data.publish_status !== "published") return;
 
         setEvent(data);

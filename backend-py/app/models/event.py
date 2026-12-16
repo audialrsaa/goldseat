@@ -14,10 +14,7 @@ class Event(db.Model):
     # PRIMARY KEY
     # ==========================
 
-    id = db.Column(
-        db.BigInteger,
-        primary_key=True
-    )
+    id = db.Column(db.BigInteger, primary_key=True)
 
     # ==========================
     # FOREIGN KEYS
@@ -45,83 +42,38 @@ class Event(db.Model):
     # EVENT INFORMATION
     # ==========================
 
-    title = db.Column(
-        db.String(200),
-        nullable=False
-    )
-
-    slug = db.Column(
-        db.String(220),
-        unique=True,
-        nullable=False
-    )
-
-    description = db.Column(
-        db.Text,
-        nullable=True
-    )
-
-    rules = db.Column(
-        db.Text,
-        nullable=True
-    )
-
-    faq = db.Column(
-        db.Text,
-        nullable=True
-    )
+    title = db.Column(db.String(200), nullable=False)
+    slug = db.Column(db.String(220), unique=True, nullable=False)
+    description = db.Column(db.Text, nullable=True)
+    rules = db.Column(db.Text, nullable=True)
+    faq = db.Column(db.Text, nullable=True)
 
     # ==========================
     # EVENT IMAGES
-    # URL / PATH SUPABASE
     # ==========================
 
-    poster = db.Column(
-        db.String(255),
-        nullable=True
-    )
-
-    banner = db.Column(
-        db.String(255),
-        nullable=True
-    )
+    poster = db.Column(db.String(255), nullable=True)
+    banner = db.Column(db.String(255), nullable=True)
 
     # ==========================
     # DATE & TIME
     # ==========================
 
-    event_date = db.Column(
-        db.Date,
-        nullable=False
-    )
-
-    start_time = db.Column(
-        db.Time,
-        nullable=False
-    )
-
-    end_time = db.Column(
-        db.Time,
-        nullable=True
-    )
+    event_date = db.Column(db.Date, nullable=False)
+    start_time = db.Column(db.Time, nullable=False)
+    end_time = db.Column(db.Time, nullable=True)
 
     # ==========================
     # AGE LIMIT
     # ==========================
 
-    min_age = db.Column(
-        db.SmallInteger,
-        nullable=True
-    )
+    min_age = db.Column(db.SmallInteger, nullable=True)
 
     # ==========================
     # TERMS & CONDITIONS
     # ==========================
 
-    terms_url = db.Column(
-        db.String(255),
-        nullable=True
-    )
+    terms_url = db.Column(db.String(255), nullable=True)
 
     # ==========================
     # PUBLISH STATUS
@@ -151,7 +103,6 @@ class Event(db.Model):
         db.DateTime,
         server_default=db.func.now()
     )
-
     updated_at = db.Column(
         db.DateTime,
         server_default=db.func.now(),
@@ -178,12 +129,69 @@ class Event(db.Model):
     # ==========================
 
     def to_dict(self):
+        # Kategori
+        category_name = None
+        category_slug = None
+        try:
+            cat = getattr(self, "category", None)
+            if cat is not None:
+                category_name = getattr(cat, "name", None)
+                category_slug = getattr(cat, "slug", None)
+        except Exception:
+            pass
+
+        # Venue: coba relasi event.venue, fallback query Venue
+        venue_name = None
+        try:
+            venue = getattr(self, "venue", None)
+            if isinstance(venue, str):
+                venue_name = venue
+            elif venue is not None:
+                venue_name = getattr(venue, "name", None)
+        except Exception:
+            pass
+
+        if not venue_name and getattr(self, "venue_id", None):
+            try:
+                from app.models.venue import Venue
+                v = db.session.get(Venue, self.venue_id)
+                if v:
+                    venue_name = getattr(v, "name", None)
+            except Exception:
+                pass
+
+        # Artist: coba relasi event.artist, fallback query Artist
+        artist_name = None
+        try:
+            artist = getattr(self, "artist", None)
+            if isinstance(artist, str):
+                artist_name = artist
+            elif artist is not None:
+                artist_name = getattr(artist, "name", None)
+        except Exception:
+            pass
+
+        if not artist_name and getattr(self, "artist_id", None):
+            try:
+                from app.models.artist import Artist
+                a = db.session.get(Artist, self.artist_id)
+                if a:
+                    artist_name = getattr(a, "name", None)
+            except Exception:
+                pass
+
         return {
             "id": self.id,
 
             "artist_id": self.artist_id,
+            "artist_name": artist_name,
+
             "venue_id": self.venue_id,
+            "venue": venue_name,
+
             "category_id": self.category_id,
+            "category_name": category_name,
+            "category_slug": category_slug,
 
             "title": self.title,
             "slug": self.slug,
@@ -221,6 +229,14 @@ class Event(db.Model):
 
             "created_by": self.created_by,
 
-            "created_at": self.created_at,
-            "updated_at": self.updated_at
+            "created_at": (
+                self.created_at.isoformat()
+                if self.created_at
+                else None
+            ),
+            "updated_at": (
+                self.updated_at.isoformat()
+                if self.updated_at
+                else None
+            ),
         }

@@ -13,6 +13,7 @@ import {
   Music,
   RefreshCw,
   Search,
+  Tag,
   X,
 } from "lucide-react";
 
@@ -26,7 +27,6 @@ const API_BASE = /\/api$/i.test(RAW_API_BASE)
 
 const STORAGE_BASE = API_BASE.replace(/\/api$/i, "");
 
-/** Resolve gambar event dari berbagai kemungkinan field backend. */
 function resolveEventImage(ev) {
   if (!ev) return "";
   const raw =
@@ -47,7 +47,6 @@ function resolveEventImage(ev) {
   return `${STORAGE_BASE}/storage/${clean}`;
 }
 
-/** "2026-12-09" -> "9 Des 2026" */
 function formatEventDate(dateStr) {
   if (!dateStr) return "Tanggal segera diumumkan";
   const d = new Date(dateStr);
@@ -59,7 +58,6 @@ function formatEventDate(dateStr) {
   });
 }
 
-/** True kalau tanggal event sudah lewat (sebelum hari ini). */
 function isPastEvent(ev) {
   const v = new Date(ev?.event_date).getTime();
   if (Number.isNaN(v)) return false;
@@ -68,7 +66,6 @@ function isPastEvent(ev) {
   return v < today.getTime();
 }
 
-/** Event yang belum lewat tampil duluan (terdekat -> terjauh), yang sudah lewat di belakang. */
 function sortEvents(list) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -146,7 +143,7 @@ function EventCard({ ev, highlighted }) {
   return (
     <Link
       id={`event-${ev.id}`}
-      href={`/user/events?eventId=${ev.id}`}
+      href={`/user/events/${ev.id}`}
       className={`group flex scroll-mt-24 flex-col overflow-hidden rounded-2xl border bg-white transition hover:shadow-md ${
         highlighted
           ? "border-[#F191AC] ring-2 ring-[#F191AC]/30"
@@ -155,6 +152,14 @@ function EventCard({ ev, highlighted }) {
     >
       <div className="relative aspect-[16/10] overflow-hidden bg-[#F3F4F6]">
         <EventCover src={resolveEventImage(ev)} alt={ev.title} past={past} />
+
+        {ev.category_name && !past && (
+          <span className="absolute left-3 top-3 inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-[#C2607A] backdrop-blur">
+            <Tag size={11} />
+            {ev.category_name}
+          </span>
+        )}
+
         {past && (
           <span className="absolute left-3 top-3 rounded-full bg-[#1F1A1C]/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
             Selesai
@@ -236,7 +241,6 @@ function UserEventsContent() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Scroll ke card yang di-highlight (datang dari dashboard via ?eventId=)
   useEffect(() => {
     if (loading || !highlightedEventId) return;
     const el = document.getElementById(`event-${highlightedEventId}`);
@@ -249,13 +253,13 @@ function UserEventsContent() {
     ? events.filter(
         (ev) =>
           (ev.title || "").toLowerCase().includes(keyword) ||
-          (ev.venue || "").toLowerCase().includes(keyword)
+          (ev.venue || "").toLowerCase().includes(keyword) ||
+          (ev.category_name || "").toLowerCase().includes(keyword)
       )
     : events;
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-8">
-      {/* Heading + Search */}
       <section className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h2 className="truncate text-xl font-bold text-[#1F1A1C]">
@@ -314,7 +318,6 @@ function UserEventsContent() {
         </div>
       )}
 
-      {/* Grid */}
       <section>
         {loading && (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

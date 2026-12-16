@@ -48,15 +48,14 @@ export default function UserSidebar({ isOpen = false, onClose }) {
         {/* Tinggi h-16 sama dengan header supaya garis border sejajar */}
         <div className="flex h-16 shrink-0 items-center justify-between gap-2.5 border-b border-[#EFEAEB] px-5">
           <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#F191AC] to-[#C2607A] text-[13px] font-bold text-white">
-              SM
-            </div>
+            <img
+              src="/logo/SM%20Logo.jpg"
+              alt="SM Encore"
+              className="h-9 w-9 rounded-[10px] object-cover"
+            />
             <div className="leading-tight">
               <div className="text-[15px] font-semibold text-[#1F1A1C]">
                 sm<span className="text-[#F191AC]">Encore</span>
-              </div>
-              <div className="text-[10px] uppercase tracking-widest text-[#A1A1AA]">
-                Fan Portal
               </div>
             </div>
           </Link>

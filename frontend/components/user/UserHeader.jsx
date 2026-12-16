@@ -19,8 +19,14 @@ const PAGE_TITLES = {
   "/user/profile": "Profil Saya",
 };
 
-// Halaman bersarang (mis. /user/events/12) pakai judul berdasarkan prefix
-const TITLE_PREFIXES = [["/user/events/", "Detail Event"]];
+// Halaman bersarang (mis. /user/events/12, /user/tickets/3, /user/payment/5)
+const TITLE_PREFIXES = [
+  ["/user/events/", "Detail Event"],
+  ["/user/events/", "Detail Event"],
+  ["/user/tickets/", "Detail Tiket"],
+  ["/user/payment/", "Pembayaran"],
+  ["/user/orders/", "Detail Pesanan"],
+];
 
 function getPageTitle(pathname) {
   if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
@@ -50,12 +56,10 @@ export default function UserHeader({ onMenuClick }) {
     .slice(0, 2)
     .toUpperCase();
 
-  // Tutup dropdown saat pindah halaman
   useEffect(() => {
     setMenuOpen(false);
   }, [pathname]);
 
-  // Tutup dropdown saat klik di luar / tekan Escape
   useEffect(() => {
     if (!menuOpen) return undefined;
 

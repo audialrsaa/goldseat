@@ -49,7 +49,7 @@ export default function BookingPage() {
     setMessage("");
     try {
       const order = await createOrderWithItem({ ticketCategoryId: selected.id, qty });
-      router.replace(`/user/checkout/${order.id}`);
+      router.replace(`/user/payment/${order.id}`);
     } catch (e) {
       setMessage(e.message || "Gagal memesan, coba lagi.");
       setBusy(false);
