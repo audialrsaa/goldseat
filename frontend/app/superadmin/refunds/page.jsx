@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { Search, X, Loader2, ChevronDown, ArrowUpRight } from "lucide-react";
 
 import { getToken } from "@/lib/api";
@@ -443,6 +443,7 @@ function RefundDetailModal({
   onReject,
   processing,
   detailLoading,
+  actionNotice,
 }) {
   if (!open || !refund) return null;
 
@@ -465,6 +466,20 @@ function RefundDetailModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {actionNotice && (
+          <div
+            className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
+              actionNotice.type === "warning"
+                ? "border-amber-500/20 bg-amber-500/10 text-amber-300"
+                : "border-red-500/20 bg-red-500/10 text-red-400"
+            }`}
+            role="alert"
+            aria-live="assertive"
+          >
+            {actionNotice.message}
+          </div>
+        )}
 
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
@@ -540,6 +555,12 @@ function RefundDetailModal({
               {meta.label}
             </span>
           </div>
+
+          {refund.is_simulated === true && (
+            <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              SIMULASI — tidak ada permintaan atau pengembalian dana melalui Midtrans.
+            </div>
+          )}
 
           {refund.processed_at && (
             <>
@@ -696,6 +717,7 @@ export default function RefundManagementPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [processing, setProcessing] = useState(false);
+  const approvalInFlightRef = useRef(false);
 
   // --------------------------------------------------------
   // LOAD REFUNDS
@@ -861,7 +883,8 @@ export default function RefundManagementPage() {
   };
 
   const handleApprove = async () => {
-    if (!selectedRefund) return;
+    if (!selectedRefund || approvalInFlightRef.current) return;
+    approvalInFlightRef.current = true;
     setProcessing(true);
     setActionNotice(null);
     try {
@@ -872,8 +895,7 @@ export default function RefundManagementPage() {
         setActionNotice({
           type: "warning",
           message:
-            res.message ||
-            "Gateway menerima refund, tetapi status lokal belum tersimpan. Periksa kembali sebelum mencoba lagi.",
+            "Midtrans mungkin telah menerima refund, tetapi status lokal belum tersimpan. Periksa status refund sebelum mencoba kembali.",
         });
         return;
       }
@@ -881,18 +903,21 @@ export default function RefundManagementPage() {
       if (!updated || String(updated.id) !== String(selectedRefund.id)) {
         throw new Error("Respons persetujuan refund tidak sesuai.");
       }
-      setRefunds((prev) =>
-        prev.map((r) => (r.id === selectedRefund.id ? { ...r, ...updated } : r))
-      );
       setDetailOpen(false);
       setSelectedRefund(null);
       setActionNotice({
         type: "success",
-        message: res.message || "Refund berhasil diproses.",
+        message: "Refund berhasil disetujui. Data refund telah diperbarui.",
       });
-    } catch (err) {
-      setActionNotice({ type: "error", message: err.message });
+      refreshRefunds();
+    } catch {
+      setActionNotice({
+        type: "error",
+        message:
+          "Persetujuan refund gagal atau statusnya belum dapat dipastikan. Periksa status refund sebelum mencoba kembali.",
+      });
     } finally {
+      approvalInFlightRef.current = false;
       setProcessing(false);
     }
   };
@@ -951,7 +976,7 @@ export default function RefundManagementPage() {
             </p>
           </div>
 
-          {actionNotice && (
+          {actionNotice && !detailOpen && (
             <div
               className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
                 actionNotice.type === "success"
@@ -1182,6 +1207,7 @@ export default function RefundManagementPage() {
         onReject={handleReject}
         processing={processing}
         detailLoading={detailLoading}
+        actionNotice={actionNotice}
       />
     </div>
   );

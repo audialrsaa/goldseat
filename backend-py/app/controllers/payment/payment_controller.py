@@ -1687,7 +1687,11 @@ def map_payment_method(payment_type):
         "credit_card": "credit_card",
         "gopay": "ewallet",
         "shopeepay": "ewallet",
-        "qris": "qris"
+        "qris": "qris",
+        "dana": "dana",
+        "ovo": "ovo",
+        "kredivo": "kredivo",
+        "akulaku": "akulaku",
     }
 
     return mapping.get(payment_type)

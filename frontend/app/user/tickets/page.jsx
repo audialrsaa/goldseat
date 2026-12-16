@@ -4,7 +4,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, RefreshCw, Tag, Ticket } from "lucide-react";
+import { AlertCircle, Clock, RefreshCw, Tag, Ticket } from "lucide-react";
 
 import { getToken } from "../../../lib/api";
 import { API_BASE } from "../../../lib/event-utils";
@@ -15,8 +15,8 @@ const TICKET_STATUS_META = {
     className: "border-emerald-200 bg-emerald-50 text-emerald-700",
   },
   used: {
-    label: "Terpakai",
-    className: "border-[#EFEAEB] bg-[#F3F4F6] text-[#8C8388]",
+    label: "Sudah Check-in",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
   },
   transferred: {
     label: "Dipindahtangankan",
@@ -35,6 +35,26 @@ function getStatusMeta(status) {
       className: "border-[#EFEAEB] bg-[#F3F4F6] text-[#8C8388]",
     }
   );
+}
+
+function formatCheckinDateTime(value) {
+  if (!value) return null;
+
+  const dateValue =
+    typeof value === "string" &&
+    !value.endsWith("Z") &&
+    !/[+-]\d{2}:\d{2}$/.test(value)
+      ? `${value}Z`
+      : value;
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) return value;
+
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
 }
 
 function TicketSkeleton() {
@@ -168,6 +188,10 @@ function UserTicketsContent() {
               ticket.event_title ||
               ticket.event?.title ||
               ticket.ticket_category?.event?.title;
+            const checkedInAt =
+              ticket.status === "used"
+                ? formatCheckinDateTime(ticket.checked_in_at)
+                : null;
 
             return (
               <Link
@@ -224,12 +248,15 @@ function UserTicketsContent() {
                         {ticket.owner_name || "-"}
                       </dd>
                     </div>
-                    <div className="flex gap-2">
-                      <dt className="w-14 shrink-0 text-[#8C8388]">QR</dt>
-                      <dd className="truncate font-mono text-[11px] text-[#A1A1AA]">
-                        {ticket.qr_code || "-"}
-                      </dd>
-                    </div>
+                    {checkedInAt && (
+                      <div className="flex items-center gap-2 text-[#66756D]">
+                        <Clock size={12} />
+                        <dt className="sr-only">Waktu check-in</dt>
+                        <dd className="truncate">
+                          Check-in {checkedInAt}
+                        </dd>
+                      </div>
+                    )}
                   </dl>
                 </div>
               </Link>

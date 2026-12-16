@@ -24,3 +24,132 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@page ticket-page {
+  size: A4 portrait;
+  margin: 12mm;
+}
+
+.ticket-print-brand {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    width: 100%;
+    min-height: 0;
+    background: #ffffff !important;
+    color: #171717 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body.ticket-print-page * {
+    visibility: hidden !important;
+  }
+
+  body.ticket-print-page #ticket-print,
+  body.ticket-print-page #ticket-print * {
+    visibility: visible !important;
+  }
+
+  body.ticket-print-page #ticket-print {
+    page: ticket-page;
+    position: absolute !important;
+    top: 0;
+    left: 0;
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 86mm;
+    margin: 0 !important;
+    overflow: hidden;
+    border: 1px solid #373033 !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .ticket-print-brand {
+    display: flex !important;
+    align-items: center;
+    gap: 3mm;
+    margin-bottom: 5mm;
+  }
+
+  .ticket-print-logo {
+    width: 10mm;
+    height: 10mm;
+    border-radius: 2mm;
+    object-fit: cover;
+  }
+
+  .ticket-print-label {
+    margin-left: auto;
+    border: 1px solid #373033;
+    padding: 2mm 3mm;
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+  }
+
+  .ticket-print-header {
+    border-bottom: 1px solid #373033;
+    background: #fdf0f4 !important;
+    padding: 8mm 9mm !important;
+  }
+
+  .ticket-print-header h2 {
+    margin-top: 3mm !important;
+    font-size: 24pt !important;
+    line-height: 1.1 !important;
+  }
+
+  .ticket-print-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 58mm;
+    align-items: stretch;
+    min-height: 58mm;
+  }
+
+  .ticket-print-details {
+    padding: 8mm 9mm !important;
+  }
+
+  .ticket-print-details > div {
+    break-inside: avoid;
+  }
+
+  .ticket-checkin-summary {
+    grid-column: 1;
+    margin: 0 0 6mm 9mm !important;
+    border-radius: 0 !important;
+    padding: 4mm !important;
+    break-inside: avoid;
+  }
+
+  .ticket-print-code {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    justify-content: center;
+    border-top: 0 !important;
+    border-left: 1px dashed #756a6e;
+    padding: 7mm 5mm !important;
+    break-inside: avoid;
+  }
+
+  .ticket-print-code svg {
+    width: 38mm !important;
+    height: 38mm !important;
+  }
+
+  .ticket-print-code p {
+    color: #373033 !important;
+  }
+
+  body.ticket-print-page .print\:hidden {
+    display: none !important;
+  }
+}

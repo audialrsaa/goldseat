@@ -97,6 +97,17 @@ class Ticket(db.Model):
                 except Exception:
                     venue_name = None
 
+        checkins = getattr(self, "checkins", [])
+        latest_checkin = max(
+            checkins,
+            key=lambda item: (
+                item.checked_in_at.isoformat()
+                if item.checked_in_at
+                else ""
+            ),
+            default=None,
+        )
+
         return {
             "id": self.id,
 
@@ -117,6 +128,11 @@ class Ticket(db.Model):
             "updated_at": (
                 self.updated_at.isoformat()
                 if self.updated_at
+                else None
+            ),
+            "checked_in_at": (
+                latest_checkin.checked_in_at.isoformat()
+                if latest_checkin and latest_checkin.checked_in_at
                 else None
             ),
 

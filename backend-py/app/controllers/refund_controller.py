@@ -1,8 +1,13 @@
-from datetime import datetime
+import re
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from flask import request, jsonify, current_app
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import get_jwt, jwt_required
+from midtransclient import JSONDecodeError as MidtransJSONDecodeError
+from midtransclient import MidtransAPIError
+from requests.exceptions import ConnectionError as RequestsConnectionError
+from requests.exceptions import Timeout as RequestsTimeout
 from sqlalchemy import or_
 
 from app.extensions import db
@@ -18,12 +23,166 @@ from app.models.checkin import Checkin
 from app.utils.auth import get_current_user_id
 
 from app.services.payment_service import (
-    refund_transaction
+    MidtransConfigurationError,
+    refund_transaction,
+    should_simulate_refund,
 )
 from app.services.notification_service import (
     notify_refund_processed,
     safe_notify,
 )
+
+
+MIDTRANS_REFUND_PAYMENT_METHODS = frozenset({
+    "credit_card",
+    "ewallet",
+    "qris",
+    "dana",
+    "ovo",
+    "kredivo",
+    "akulaku",
+})
+
+
+def _safe_provider_code(value):
+    if value is None:
+        return None
+
+    text = str(value).strip()
+    if len(text) > 40 or not re.fullmatch(r"[A-Za-z0-9._-]+", text):
+        return None
+    return text
+
+
+def _midtrans_diagnostics(error):
+    response = getattr(error, "api_response_dict", None)
+    if not isinstance(response, dict):
+        response = {}
+
+    http_status = getattr(error, "http_status_code", None)
+    if http_status is None:
+        http_response = getattr(error, "response", None)
+        http_status = getattr(http_response, "status_code", None)
+    try:
+        http_status = int(http_status) if http_status is not None else None
+    except (TypeError, ValueError):
+        http_status = None
+
+    provider_code = _safe_provider_code(
+        response.get("error_code")
+        or response.get("code")
+        or response.get("status_code")
+    )
+
+    if isinstance(error, MidtransConfigurationError):
+        category = "configuration_error"
+        ambiguous = False
+    elif isinstance(error, MidtransAPIError):
+        category = "provider_rejected"
+        api_status = response.get("status_code")
+        try:
+            api_status = int(api_status) if api_status is not None else None
+        except (TypeError, ValueError):
+            api_status = None
+        ambiguous = (
+            (api_status is None and http_status is None)
+            or (api_status is not None and api_status >= 500)
+            or (http_status is not None and http_status >= 500)
+        )
+    elif isinstance(error, RequestsTimeout):
+        category = "timeout"
+        ambiguous = True
+    elif isinstance(error, RequestsConnectionError):
+        category = "connection_error"
+        ambiguous = True
+    elif isinstance(error, MidtransJSONDecodeError):
+        category = "invalid_provider_response"
+        ambiguous = True
+    else:
+        category = "unexpected_error"
+        ambiguous = True
+
+    return category, http_status, provider_code, ambiguous
+
+
+def _record_refund_reconciliation(payment_id, refund_id, reason):
+    db.session.rollback()
+    try:
+        payment = db.session.get(Payment, payment_id)
+        if payment is None:
+            current_app.logger.error(
+                "Could not record refund reconciliation marker: payment missing; refund_id=%s",
+                refund_id,
+            )
+            return False
+
+        raw_response = payment.raw_response
+        if not isinstance(raw_response, dict):
+            raw_response = {}
+        markers = raw_response.get("refund_reconciliation")
+        if not isinstance(markers, dict):
+            markers = {}
+
+        markers = dict(markers)
+        markers[str(refund_id)] = {
+            "status": "required",
+            "reason": reason,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        payment.raw_response = {
+            **raw_response,
+            "refund_reconciliation": markers,
+        }
+        db.session.commit()
+        return True
+    except Exception as error:
+        db.session.rollback()
+        current_app.logger.error(
+            "Could not persist refund reconciliation marker; refund_id=%s category=%s",
+            refund_id,
+            type(error).__name__,
+        )
+        return False
+
+
+def _refund_needs_reconciliation(payment, refund_id):
+    raw_response = payment.raw_response
+    if not isinstance(raw_response, dict):
+        return False
+    markers = raw_response.get("refund_reconciliation")
+    return (
+        isinstance(markers, dict)
+        and isinstance(markers.get(str(refund_id)), dict)
+        and markers[str(refund_id)].get("status") == "required"
+    )
+
+
+def _simulated_refund_ids(refunds):
+    payment_ids = sorted({
+        refund.payment_id
+        for refund in refunds
+        if refund.payment_id is not None
+    })
+    if not payment_ids:
+        return set()
+
+    simulated_ids = set()
+    payments = Payment.query.filter(Payment.id.in_(payment_ids)).all()
+    for payment in payments:
+        raw_response = payment.raw_response
+        if not isinstance(raw_response, dict):
+            continue
+        simulations = raw_response.get("refund_simulations")
+        if not isinstance(simulations, list):
+            continue
+        for event in simulations:
+            if (
+                isinstance(event, dict)
+                and event.get("is_simulated") is True
+                and event.get("refund_id") is not None
+            ):
+                simulated_ids.add(str(event["refund_id"]))
+    return simulated_ids
 
 
 # =========================================================
@@ -58,11 +217,16 @@ def create_refund():
             "message": "Order ID wajib diisi"
         }), 400
 
-    if not reason:
+    if not isinstance(reason, str) or not reason.strip():
 
         return jsonify({
             "status": "error",
             "message": "Alasan refund wajib diisi"
+        }), 400
+    if len(reason) > 255:
+        return jsonify({
+            "status": "error",
+            "message": "Alasan refund maksimal 255 karakter",
         }), 400
 
     if amount is None:
@@ -341,13 +505,16 @@ def get_refunds():
     refunds = Refund.query.order_by(
         Refund.id.desc()
     ).all()
+    simulated_ids = _simulated_refund_ids(refunds)
+    refunds_data = []
+    for refund in refunds:
+        refund_data = refund.to_dict()
+        refund_data["is_simulated"] = str(refund.id) in simulated_ids
+        refunds_data.append(refund_data)
 
     return jsonify({
         "status": "success",
-        "data": [
-            refund.to_dict()
-            for refund in refunds
-        ]
+        "data": refunds_data
     }), 200
 
 
@@ -370,9 +537,22 @@ def get_refund(id):
             "message": "Refund tidak ditemukan"
         }), 404
 
+    if (
+        get_jwt().get("role") == "user"
+        and refund.requested_by != get_current_user_id()
+    ):
+        return jsonify({
+            "status": "error",
+            "message": "Refund tidak ditemukan"
+        }), 404
+
+    refund_data = refund.to_dict()
+    refund_data["is_simulated"] = (
+        str(refund.id) in _simulated_refund_ids([refund])
+    )
     return jsonify({
         "status": "success",
-        "data": refund.to_dict()
+        "data": refund_data
     }), 200
 
 
@@ -382,6 +562,25 @@ def get_refund(id):
 
 @jwt_required()
 def approve_refund(id):
+    try:
+        is_simulated = should_simulate_refund()
+    except MidtransConfigurationError as error:
+        diagnostics = getattr(error, "diagnostics", {})
+        if not isinstance(diagnostics, dict):
+            diagnostics = {}
+        current_app.logger.error(
+            "Refund simulation configuration rejected; reason=%s "
+            "mock_refund_enabled=%s sdk_mode=%s",
+            diagnostics.get("validation_reason"),
+            diagnostics.get("mock_refund_enabled"),
+            diagnostics.get("sdk_mode"),
+        )
+        return jsonify({
+            "status": "error",
+            "message": "Konfigurasi simulasi refund tidak diizinkan",
+            "is_simulated": False,
+        }), 503
+
     processed_by = get_current_user_id()
     refund_reference = db.session.get(Refund, id)
     if not refund_reference:
@@ -400,6 +599,7 @@ def approve_refund(id):
         Refund.query
         .filter_by(id=id)
         .with_for_update()
+        .populate_existing()
         .first()
     )
     if not order or not refund:
@@ -432,7 +632,6 @@ def approve_refund(id):
         )
     elif len(successful_payments) == 1:
         payment = successful_payments[0]
-        refund.payment_id = payment.id
     else:
         payment = None
     if not payment:
@@ -443,10 +642,33 @@ def approve_refund(id):
                 "rekonsiliasi manual diperlukan"
             ),
         }), 409
-    if payment.status != "success" or not payment.transaction_id:
+    if (
+        payment.status != "success"
+        or not isinstance(payment.transaction_id, str)
+        or not payment.transaction_id.strip()
+    ):
         return jsonify({
             "status": "error",
             "message": "Payment sukses dengan transaction ID tidak ditemukan",
+        }), 409
+    if not isinstance(refund.reason, str) or not refund.reason.strip():
+        return jsonify({
+            "status": "error",
+            "message": "Alasan refund tidak valid",
+        }), 400
+    if len(refund.reason) > 255:
+        return jsonify({
+            "status": "error",
+            "message": "Alasan refund maksimal 255 karakter",
+        }), 400
+    if _refund_needs_reconciliation(payment, refund.id):
+        return jsonify({
+            "status": "error",
+            "message": (
+                "Status refund belum direkonsiliasi; jangan kirim ulang "
+                "sebelum hasil Midtrans diperiksa"
+            ),
+            "reconciliation_required": True,
         }), 409
     if refund.refund_method != "original_payment":
         return jsonify({
@@ -456,6 +678,19 @@ def approve_refund(id):
                 "gunakan original_payment"
             ),
         }), 400
+    if payment.payment_method not in MIDTRANS_REFUND_PAYMENT_METHODS:
+        current_app.logger.warning(
+            "Refund otomatis tidak didukung; payment_id=%s method=%s",
+            payment.id,
+            _safe_provider_code(payment.payment_method) or "unknown",
+        )
+        return jsonify({
+            "status": "error",
+            "message": (
+                "Metode pembayaran ini tidak didukung untuk refund otomatis "
+                "Midtrans; diperlukan pemeriksaan manual"
+            ),
+        }), 409
 
     payment_refunds = Refund.query.filter(
         Refund.payment_id == payment.id,
@@ -541,96 +776,242 @@ def approve_refund(id):
                 "message": "Kuota tiket tidak konsisten; refund perlu rekonsiliasi",
             }), 409
 
-    try:
-        midtrans_response = refund_transaction(
-            transaction_id=payment.transaction_id,
-            refund_key=f"refund-{refund.id}",
-            amount=refund.amount,
-            reason=refund.reason,
-        )
-    except Exception as error:
-        db.session.rollback()
-        return jsonify({
-            "status": "error",
-            "message": "Gagal memproses refund melalui Midtrans",
-            "error_type": type(error).__name__,
-        }), 502
+    if is_simulated:
+        midtrans_response = {
+            "status_code": "200",
+            "transaction_status": (
+                "refund" if fully_refunded else "partial_refund"
+            ),
+            "refund_amount": f"{refund_amount:.2f}",
+            "is_simulated": True,
+            "provider_called": False,
+        }
+    else:
+        try:
+            midtrans_response = refund_transaction(
+                transaction_id=payment.transaction_id,
+                refund_key=f"refund-{refund.id}",
+                amount=refund.amount,
+                reason=refund.reason,
+            )
+        except Exception as error:
+            category, provider_http_status, provider_code, ambiguous = (
+                _midtrans_diagnostics(error)
+            )
+            reconciliation_recorded = False
+            if ambiguous:
+                reconciliation_recorded = _record_refund_reconciliation(
+                    payment.id,
+                    refund.id,
+                    category,
+                )
+            else:
+                db.session.rollback()
+            configuration_diagnostics = getattr(error, "diagnostics", {})
+            if not isinstance(configuration_diagnostics, dict):
+                configuration_diagnostics = {}
+            current_app.logger.error(
+                "Midtrans refund call failed; refund_id=%s category=%s "
+                "provider_http_status=%s provider_error_code=%s "
+                "reconciliation_required=%s server_key_available=%s "
+                "key_prefix_category=%s sdk_mode=%s configuration_matches=%s "
+                "validation_reason=%s",
+                refund.id,
+                category,
+                provider_http_status,
+                provider_code,
+                ambiguous,
+                configuration_diagnostics.get("server_key_available"),
+                configuration_diagnostics.get("key_prefix_category"),
+                configuration_diagnostics.get("sdk_mode"),
+                configuration_diagnostics.get("configuration_matches"),
+                configuration_diagnostics.get("validation_reason"),
+            )
+            return jsonify({
+                "status": "error",
+                "message": (
+                    "Status refund belum dapat dipastikan; rekonsiliasi diperlukan"
+                    if ambiguous
+                    else "Midtrans menolak permintaan refund"
+                ),
+                "reconciliation_required": ambiguous,
+                "reconciliation_recorded": reconciliation_recorded,
+            }), 503 if category == "configuration_error" else 502
 
     refund_succeeded = (
         isinstance(midtrans_response, dict)
         and str(midtrans_response.get("status_code", "")).strip() == "200"
-        and midtrans_response.get("transaction_status")
+        and str(midtrans_response.get("transaction_status", "")).strip().lower()
         in ("refund", "partial_refund")
     )
     if not refund_succeeded:
+        response_code = (
+            midtrans_response.get("error_code")
+            or midtrans_response.get("code")
+            or midtrans_response.get("status_code")
+            if isinstance(midtrans_response, dict)
+            else None
+        )
+        provider_code = _safe_provider_code(response_code)
+        try:
+            response_status = int(
+                midtrans_response.get("status_code")
+            ) if isinstance(midtrans_response, dict) else None
+        except (TypeError, ValueError):
+            response_status = None
+        ambiguous = response_status is None or response_status < 400 or response_status >= 500
+        reconciliation_recorded = False
+        if ambiguous:
+            reconciliation_recorded = _record_refund_reconciliation(
+                payment.id,
+                refund.id,
+                "unconfirmed_provider_response",
+            )
+        else:
+            db.session.rollback()
+        current_app.logger.error(
+            "Midtrans returned an unconfirmed refund response; refund_id=%s "
+            "provider_error_code=%s reconciliation_required=%s",
+            refund.id,
+            provider_code,
+            ambiguous,
+        )
         return jsonify({
             "status": "error",
-            "message": "Midtrans belum mengonfirmasi refund berhasil",
-            "midtrans_status": (
-                midtrans_response.get("transaction_status")
-                if isinstance(midtrans_response, dict)
-                else None
+            "message": (
+                "Status refund belum dapat dipastikan; rekonsiliasi diperlukan"
+                if ambiguous
+                else "Midtrans menolak permintaan refund"
             ),
+            "reconciliation_required": ambiguous,
+            "reconciliation_recorded": reconciliation_recorded,
         }), 502
 
-    refund.status = "processed"
-    refund.processed_by = processed_by
-    refund.processed_at = datetime.utcnow()
-    for ticket in active_tickets:
-        ticket.status = "cancelled"
-    for category_id, quantity in category_quantities.items():
-        category = next(item for item in categories if item.id == category_id)
-        category.sold -= quantity
-
-    if is_late_payment:
-        another_fulfilled_payment = any(
-            item.id != payment.id and item.late_settlement_at is None
-            for item in successful_payments
-        )
-        if not another_fulfilled_payment:
-            order.status = "refunded" if fully_refunded else "partially_refunded"
-    else:
-        order.status = "refunded" if fully_refunded else "partially_refunded"
-
-    raw_response = payment.raw_response
-    if not isinstance(raw_response, dict):
-        raw_response = {}
-    refunds_response = raw_response.get("refunds")
-    if not isinstance(refunds_response, list):
-        refunds_response = []
-    payment.raw_response = {
-        **raw_response,
-        "refunds": [*refunds_response, {
-            "refund_id": refund.id,
-            "response": midtrans_response,
-        }],
-    }
-
     try:
+        if refund.payment_id is None:
+            refund.payment_id = payment.id
+        refund.status = "processed"
+        refund.processed_by = processed_by
+        refund.processed_at = datetime.utcnow()
+        for ticket in active_tickets:
+            ticket.status = "cancelled"
+        for category_id, quantity in category_quantities.items():
+            category = next(
+                item for item in categories if item.id == category_id
+            )
+            category.sold -= quantity
+
+        if is_late_payment:
+            another_fulfilled_payment = any(
+                item.id != payment.id and item.late_settlement_at is None
+                for item in successful_payments
+            )
+            if not another_fulfilled_payment:
+                order.status = (
+                    "refunded" if fully_refunded else "partially_refunded"
+                )
+        else:
+            order.status = "refunded" if fully_refunded else "partially_refunded"
+
+        raw_response = payment.raw_response
+        if not isinstance(raw_response, dict):
+            raw_response = {}
+        if is_simulated:
+            simulation_events = raw_response.get("refund_simulations")
+            if not isinstance(simulation_events, list):
+                simulation_events = []
+            payment.raw_response = {
+                **raw_response,
+                "refund_simulations": [
+                    *simulation_events,
+                    {
+                        "refund_id": refund.id,
+                        "is_simulated": True,
+                        "provider_called": False,
+                        "status": "processed",
+                        "recorded_at": datetime.utcnow().isoformat(),
+                        "response": midtrans_response,
+                    },
+                ],
+            }
+        else:
+            refunds_response = raw_response.get("refunds")
+            if not isinstance(refunds_response, list):
+                refunds_response = []
+            payment.raw_response = {
+                **raw_response,
+                "refunds": [*refunds_response, {
+                    "refund_id": refund.id,
+                    "response": midtrans_response,
+                }],
+            }
+
         db.session.commit()
-    except Exception:
+    except Exception as error:
         db.session.rollback()
-        current_app.logger.exception(
-            "Midtrans mengonfirmasi refund tetapi penyimpanan lokal gagal: refund %s",
+        if is_simulated:
+            current_app.logger.error(
+                "Simulated refund transaction failed; refund_id=%s "
+                "database_error_category=%s",
+                refund.id,
+                type(error).__name__,
+            )
+            return jsonify({
+                "status": "error",
+                "message": (
+                    "Simulasi refund gagal disimpan; tidak ada refund "
+                    "dikirim ke Midtrans"
+                ),
+                "is_simulated": True,
+            }), 500
+
+        reconciliation_recorded = _record_refund_reconciliation(
+            payment.id,
             refund.id,
+            "local_commit_failed_after_provider_success",
+        )
+        current_app.logger.error(
+            "Midtrans confirmed refund but local commit failed; refund_id=%s "
+            "database_error_category=%s reconciliation_recorded=%s",
+            refund.id,
+            type(error).__name__,
+            reconciliation_recorded,
         )
         return jsonify({
             "status": "pending",
             "message": (
-                "Gateway menerima refund tetapi hasilnya belum tersimpan; "
-                "gunakan kunci refund yang sama saat rekonsiliasi"
+                "Midtrans mengonfirmasi refund, tetapi status lokal belum "
+                "tersimpan. Jangan kirim ulang; rekonsiliasi diperlukan."
             ),
             "refund_id": refund.id,
+            "reconciliation_required": True,
+            "reconciliation_recorded": reconciliation_recorded,
         }), 202
-    safe_notify(notify_refund_processed, refund)
+    safe_notify(
+        notify_refund_processed,
+        refund,
+        is_simulated=is_simulated,
+    )
+    refund_data = refund.to_dict()
+    refund_data["is_simulated"] = is_simulated
+    result_data = {
+        "refund": refund_data,
+        "order_status": order.status,
+        "is_simulated": is_simulated,
+        "provider_called": not is_simulated,
+    }
+    if is_simulated:
+        result_data["simulation_response"] = midtrans_response
+    else:
+        result_data["midtrans_response"] = midtrans_response
     return jsonify({
         "status": "success",
-        "message": "Refund berhasil diproses melalui Midtrans",
-        "data": {
-            "refund": refund.to_dict(),
-            "order_status": order.status,
-            "midtrans_response": midtrans_response,
-        },
+        "message": (
+            "Refund simulasi diproses; tidak ada dana yang dikembalikan"
+            if is_simulated
+            else "Refund berhasil diproses melalui Midtrans"
+        ),
+        "data": result_data,
     }), 200
 
 

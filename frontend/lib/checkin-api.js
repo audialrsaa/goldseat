@@ -65,6 +65,7 @@ async function apiRequest(endpoint, options = {}) {
 }
 
 function unwrapData(result) {
+  if (Array.isArray(result?.data)) return result.data;
   return result?.data ?? result;
 }
 
@@ -96,8 +97,8 @@ export async function fetchCheckinHistory({
   const data = unwrapData(result);
 
   return {
-    data: Array.isArray(data?.data) ? data.data : [],
-    pagination: data?.pagination || {
+    data: Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [],
+    pagination: result?.pagination || data?.pagination || {
       page,
       per_page: perPage,
       total: 0,

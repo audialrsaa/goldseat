@@ -289,7 +289,13 @@ class OrderVoucherTests(unittest.TestCase):
                 headers=self._headers(token or self.user_token),
             )
 
-    def _notify_payment(self, payment, transaction_status, fraud_status=None):
+    def _notify_payment(
+        self,
+        payment,
+        transaction_status,
+        fraud_status=None,
+        payment_type="bank_transfer",
+    ):
         gateway_order_id = payment.gateway_order_id or payment.order.order_number
         status_code = "200"
         gross_amount = str(int(payment.amount))
@@ -308,7 +314,7 @@ class OrderVoucherTests(unittest.TestCase):
             "signature_key": signature,
             "transaction_status": transaction_status,
             "transaction_id": f"txn-{payment.id}",
-            "payment_type": "bank_transfer",
+            "payment_type": payment_type,
         }
         if fraud_status:
             payload["fraud_status"] = fraud_status
@@ -1863,7 +1869,14 @@ def test_late_settlement_with_existing_tickets_does_not_increase_sold(self):
             Payment,
             payment_response.get_json()["data"]["payment"]["id"],
         )
-        self.assertEqual(self._notify_payment(payment, "settlement").status_code, 200)
+        self.assertEqual(
+            self._notify_payment(
+                payment,
+                "settlement",
+                payment_type="credit_card",
+            ).status_code,
+            200,
+        )
 
         requested = self.client.post(
             "/api/refunds/",
@@ -1937,7 +1950,11 @@ def test_late_settlement_with_existing_tickets_does_not_increase_sold(self):
             Payment,
             payment_response.get_json()["data"]["payment"]["id"],
         )
-        self._notify_payment(payment, "settlement")
+        self._notify_payment(
+            payment,
+            "settlement",
+            payment_type="credit_card",
+        )
         requested = self.client.post(
             "/api/refunds/",
             json={
@@ -1970,6 +1987,57 @@ def test_late_settlement_with_existing_tickets_does_not_increase_sold(self):
             2,
         )
 
+    def test_my_orders_include_owned_refund_status_and_payment_context(self):
+        payment_response = self._create_payment_session()
+        payment = db.session.get(
+            Payment,
+            payment_response.get_json()["data"]["payment"]["id"],
+        )
+        self._notify_payment(payment, "settlement")
+
+        request_response = self.client.post(
+            "/api/refunds/",
+            json={
+                "order_id": self.order.id,
+                "payment_id": payment.id,
+                "reason": "Unable to attend",
+                "amount": 5000,
+                "refund_method": "original_payment",
+            },
+            headers=self._headers(self.user_token),
+        )
+        self.assertEqual(request_response.status_code, 201)
+        refund_id = request_response.get_json()["data"]["id"]
+
+        orders_response = self.client.get(
+            "/api/orders/my",
+            headers=self._headers(self.user_token),
+        )
+        order_data = orders_response.get_json()["data"][0]
+        self.assertEqual(order_data["event_items"][0]["event_title"], "test-event")
+        self.assertEqual(
+            order_data["refunds"][0]["status"],
+            "requested",
+        )
+        self.assertEqual(
+            order_data["refund_payments"][0]["id"],
+            payment.id,
+        )
+        self.assertTrue(order_data["refund_payments"][0]["has_active_refund"])
+        self.assertFalse(order_data["refund_payments"][0]["can_request"])
+
+        own_refund_response = self.client.get(
+            f"/api/refunds/{refund_id}",
+            headers=self._headers(self.user_token),
+        )
+        self.assertEqual(own_refund_response.status_code, 200)
+
+        other_user_response = self.client.get(
+            f"/api/refunds/{refund_id}",
+            headers=self._headers(self.other_user_token),
+        )
+        self.assertEqual(other_user_response.status_code, 404)
+
     def test_refund_requires_explicit_payment_when_order_has_multiple_successes(self):
         payment_response = self._create_payment_session()
         primary = db.session.get(
@@ -1983,6 +2051,7 @@ def test_late_settlement_with_existing_tickets_does_not_increase_sold(self):
             status="success",
             amount=5000,
             transaction_id="late-duplicate-txn",
+            payment_method="credit_card",
             paid_at=datetime.utcnow(),
             late_settlement_at=datetime.utcnow(),
             late_settlement_reason="duplicate_payment",

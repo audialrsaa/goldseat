@@ -38,6 +38,13 @@ from app.routes.notification import notification_bp
 app = Flask(__name__)
 
 app.config.from_object(Config)
+if (
+    app.config.get("MIDTRANS_IS_PRODUCTION") is True
+    and app.config.get("MIDTRANS_MOCK_REFUND") is True
+):
+    raise RuntimeError(
+        "MIDTRANS_MOCK_REFUND cannot be enabled in Production mode"
+    )
 
 # Izinkan route menggunakan URL dengan atau tanpa trailing slash.
 # Contoh: /api/events dan /api/events/

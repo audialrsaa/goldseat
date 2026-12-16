@@ -65,6 +65,8 @@ class NotificationSystemTests(unittest.TestCase):
             SQLALCHEMY_TRACK_MODIFICATIONS=False,
             JWT_SECRET_KEY="test-notification-jwt-secret-key-2026",
             MIDTRANS_SERVER_KEY="test-midtrans-server-key",
+            MIDTRANS_IS_PRODUCTION=False,
+            MIDTRANS_MOCK_REFUND=False,
         )
         cls.app.url_map.strict_slashes = False
 
@@ -80,6 +82,8 @@ class NotificationSystemTests(unittest.TestCase):
         cls.app.register_blueprint(user_bp, url_prefix="/api/admin/users")
 
     def setUp(self):
+        self.app.config["MIDTRANS_IS_PRODUCTION"] = False
+        self.app.config["MIDTRANS_MOCK_REFUND"] = False
         self.ctx = self.app.app_context()
         self.ctx.push()
         db.drop_all()
@@ -236,6 +240,7 @@ class NotificationSystemTests(unittest.TestCase):
             status="success",
             transaction_id=f"midtrans-{order_number}",
             amount=500000,
+            payment_method="credit_card",
         )
         refund = Refund(
             order_id=order.id,
@@ -248,6 +253,51 @@ class NotificationSystemTests(unittest.TestCase):
         db.session.add_all([payment, refund])
         db.session.commit()
         return order, refund
+
+    def _create_refund_ticket_inventory(self, order, quantity=2):
+        event = Event(
+            artist_id=self.artist.id,
+            venue_id=self.venue.id,
+            category_id=self.category.id,
+            title=f"Refund inventory {order.order_number}",
+            slug=f"refund-inventory-{order.order_number.lower()}",
+            event_date=date.today(),
+            start_time=time(19, 0),
+            publish_status="published",
+            created_by=self.manager.id,
+        )
+        db.session.add(event)
+        db.session.flush()
+        ticket_category = TicketCategory(
+            event_id=event.id,
+            name="Regular",
+            price=250000,
+            stock=20,
+            sold=quantity,
+            active=True,
+        )
+        db.session.add(ticket_category)
+        db.session.flush()
+        order_item = OrderItem(
+            order_id=order.id,
+            ticket_category_id=ticket_category.id,
+            qty=quantity,
+            price=250000,
+        )
+        db.session.add(order_item)
+        db.session.flush()
+        db.session.add_all([
+            Ticket(
+                order_item_id=order_item.id,
+                owner_user_id=self.user_a.id,
+                ticket_number=f"{order.order_number}-TICKET-{index}",
+                qr_code=f"{order.order_number}-QR-{index}",
+                status="issued",
+            )
+            for index in range(quantity)
+        ])
+        db.session.commit()
+        return ticket_category
 
     # =========================================================
     # 1. JWT AUTHENTICATION & ISOLATION TESTS
@@ -898,6 +948,213 @@ class NotificationSystemTests(unittest.TestCase):
                 ).count(),
                 0,
             )
+
+    def test_refund_simulation_approves_without_calling_midtrans(self):
+        self.app.config["MIDTRANS_MOCK_REFUND"] = True
+        order, refund = self._create_refund_fixture("ORD-REFUND-SIM-FULL")
+        category = self._create_refund_ticket_inventory(order)
+
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+        ) as refund_call:
+            response = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        result = response.get_json()["data"]
+        self.assertTrue(result["is_simulated"])
+        self.assertFalse(result["provider_called"])
+        self.assertEqual(result["simulation_response"]["status_code"], "200")
+        self.assertEqual(result["refund"]["status"], "processed")
+        self.assertTrue(result["refund"]["is_simulated"])
+        self.assertIn("tidak ada dana", response.get_json()["message"])
+        refund_call.assert_not_called()
+
+        db.session.expire_all()
+        self.assertEqual(db.session.get(Order, order.id).status, "refunded")
+        self.assertEqual(
+            db.session.get(TicketCategory, category.id).sold,
+            0,
+        )
+        self.assertEqual(Ticket.query.filter_by(status="cancelled").count(), 2)
+        payment = Payment.query.filter_by(order_id=order.id).one()
+        self.assertNotIn("refunds", payment.raw_response or {})
+        simulation_events = payment.raw_response["refund_simulations"]
+        self.assertEqual(len(simulation_events), 1)
+        self.assertTrue(simulation_events[0]["is_simulated"])
+        self.assertFalse(simulation_events[0]["provider_called"])
+
+        user_orders = self.client.get(
+            "/api/orders/my",
+            headers=self._auth_header(self.token_a),
+        ).get_json()["data"]
+        self.assertTrue(user_orders[0]["refunds"][0]["is_simulated"])
+        user_refund_detail = self.client.get(
+            f"/api/refunds/{refund.id}",
+            headers=self._auth_header(self.token_a),
+        )
+        self.assertTrue(user_refund_detail.get_json()["data"]["is_simulated"])
+
+        admin_refunds = self.client.get(
+            "/api/refunds/",
+            headers=self._auth_header(self.token_admin),
+        )
+        self.assertTrue(admin_refunds.get_json()["data"][0]["is_simulated"])
+        simulation_notifications = Notification.query.filter_by(
+            type="refund"
+        ).all()
+        self.assertEqual(len(simulation_notifications), 3)
+        self.assertTrue(all(
+            "SIMULASI" in notification.message
+            for notification in simulation_notifications
+        ))
+        self.assertEqual(
+            sum(
+                notification.user_id == self.user_a.id
+                for notification in simulation_notifications
+            ),
+            1,
+        )
+
+    def test_refund_simulation_disabled_uses_real_midtrans_path(self):
+        order, refund = self._create_refund_fixture("ORD-REFUND-REAL-PATH")
+        gateway_response = {
+            "status_code": "200",
+            "transaction_status": "refund",
+            "refund_amount": "500000.00",
+        }
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+            return_value=gateway_response,
+        ) as refund_call:
+            response = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        refund_call.assert_called_once()
+        result = response.get_json()["data"]
+        self.assertFalse(result["is_simulated"])
+        self.assertTrue(result["provider_called"])
+        self.assertEqual(result["midtrans_response"], gateway_response)
+        payment = Payment.query.filter_by(order_id=order.id).one()
+        self.assertNotIn("refund_simulations", payment.raw_response or {})
+        self.assertEqual(len(payment.raw_response["refunds"]), 1)
+
+    def test_refund_simulation_is_rejected_in_production_mode(self):
+        self.app.config["MIDTRANS_IS_PRODUCTION"] = True
+        self.app.config["MIDTRANS_MOCK_REFUND"] = True
+        order, refund = self._create_refund_fixture("ORD-REFUND-SIM-PROD")
+
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+        ) as refund_call:
+            response = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(response.status_code, 503)
+        refund_call.assert_not_called()
+        self.assertEqual(db.session.get(Refund, refund.id).status, "requested")
+        self.assertEqual(db.session.get(Order, order.id).status, "paid")
+        self.assertEqual(Notification.query.filter_by(type="refund").count(), 0)
+
+    def test_repeated_simulated_approval_does_not_repeat_inventory_or_event(self):
+        self.app.config["MIDTRANS_MOCK_REFUND"] = True
+        order, refund = self._create_refund_fixture("ORD-REFUND-SIM-IDEMPOTENT")
+        category = self._create_refund_ticket_inventory(order)
+
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+        ) as refund_call:
+            first = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+            second = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 400)
+        refund_call.assert_not_called()
+        db.session.expire_all()
+        self.assertEqual(
+            db.session.get(TicketCategory, category.id).sold,
+            0,
+        )
+        payment = Payment.query.filter_by(order_id=order.id).one()
+        self.assertEqual(len(payment.raw_response["refund_simulations"]), 1)
+        self.assertEqual(Notification.query.filter_by(type="refund").count(), 3)
+
+    def test_partial_simulated_refund_keeps_order_tickets_and_inventory(self):
+        self.app.config["MIDTRANS_MOCK_REFUND"] = True
+        order, refund = self._create_refund_fixture("ORD-REFUND-SIM-PARTIAL")
+        refund.amount = 100000
+        category = self._create_refund_ticket_inventory(order)
+
+        with patch(
+            "app.controllers.refund_controller.refund_transaction",
+        ) as refund_call:
+            response = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json()["data"]["simulation_response"][
+                "transaction_status"
+            ],
+            "partial_refund",
+        )
+        refund_call.assert_not_called()
+        db.session.expire_all()
+        self.assertEqual(
+            db.session.get(Order, order.id).status,
+            "partially_refunded",
+        )
+        self.assertEqual(
+            db.session.get(TicketCategory, category.id).sold,
+            2,
+        )
+        self.assertEqual(Ticket.query.filter_by(status="issued").count(), 2)
+
+    def test_simulated_refund_internal_failure_rolls_back_everything(self):
+        self.app.config["MIDTRANS_MOCK_REFUND"] = True
+        order, refund = self._create_refund_fixture("ORD-REFUND-SIM-ROLLBACK")
+        category = self._create_refund_ticket_inventory(order)
+
+        with patch.object(
+            db.session,
+            "commit",
+            side_effect=RuntimeError("test-only internal failure"),
+        ), patch(
+            "app.controllers.refund_controller.refund_transaction",
+        ) as refund_call:
+            response = self.client.post(
+                f"/api/refunds/{refund.id}/approve",
+                headers=self._auth_header(self.token_admin),
+            )
+
+        self.assertEqual(response.status_code, 500)
+        refund_call.assert_not_called()
+        db.session.expire_all()
+        self.assertEqual(db.session.get(Refund, refund.id).status, "requested")
+        self.assertEqual(db.session.get(Order, order.id).status, "paid")
+        self.assertEqual(
+            db.session.get(TicketCategory, category.id).sold,
+            2,
+        )
+        self.assertEqual(Ticket.query.filter_by(status="issued").count(), 2)
+        payment = Payment.query.filter_by(order_id=order.id).one()
+        self.assertNotIn("refund_simulations", payment.raw_response or {})
+        self.assertEqual(Notification.query.filter_by(type="refund").count(), 0)
 
     def test_refund_failure_does_not_change_status_or_notify(self):
         order, refund = self._create_refund_fixture("ORD-REFUND-FAIL")

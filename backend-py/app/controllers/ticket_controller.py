@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from flask import request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt
+from sqlalchemy.orm import selectinload
 
 from app.extensions import db
 from app.models.ticket import Ticket
@@ -252,7 +253,9 @@ def get_tickets():
 
     if is_admin_or_staff():
 
-        tickets = Ticket.query.order_by(
+        tickets = Ticket.query.options(
+            selectinload(Ticket.checkins)
+        ).order_by(
             Ticket.id.desc()
         ).all()
 
@@ -262,7 +265,9 @@ def get_tickets():
 
     else:
 
-        tickets = Ticket.query.filter_by(
+        tickets = Ticket.query.options(
+            selectinload(Ticket.checkins)
+        ).filter_by(
             owner_user_id=user_id
         ).order_by(
             Ticket.id.desc()
@@ -284,10 +289,11 @@ def get_tickets():
 @jwt_required()
 def get_ticket(id):
 
-    ticket = db.session.get(
-        Ticket,
-        id
-    )
+    ticket = Ticket.query.options(
+        selectinload(Ticket.checkins)
+    ).filter_by(
+        id=id
+    ).first()
 
     if not ticket:
 

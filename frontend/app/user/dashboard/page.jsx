@@ -34,7 +34,7 @@ function FeaturedEvent({ ev }) {
   return (
     <Link
       href={`/user/events/${ev.id}`}
-      className="group relative mb-8 block h-56 overflow-hidden rounded-3xl bg-[#1F1A1C] sm:h-72"
+      className="group relative mb-8 block h-56 overflow-hidden rounded-2xl bg-[#1F1A1C] sm:h-72"
     >
       <div className="absolute inset-0">
         <EventCover
@@ -43,16 +43,16 @@ function FeaturedEvent({ ev }) {
           variant="hero"
         />
       </div>
-      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+      <div className="absolute inset-0 bg-black/40 transition group-hover:bg-black/50" />
 
       <div className="absolute inset-x-0 bottom-0 flex flex-col gap-3 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-7">
         <div className="min-w-0">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="inline-block rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
-              Event Pilihan
+            <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/85">
+              Event pilihan
             </span>
             {ev.category_name && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#C2607A]/90 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
+              <span className="inline-flex items-center gap-1 border-l border-white/50 pl-2.5 text-[11px] font-medium text-white">
                 <Tag size={11} />
                 {ev.category_name}
               </span>
@@ -73,7 +73,7 @@ function FeaturedEvent({ ev }) {
           </p>
         </div>
 
-        <span className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-[#1F1A1C] transition group-hover:bg-[#FDF0F4] sm:self-auto">
+        <span className="inline-flex shrink-0 items-center gap-1.5 self-start bg-white px-4 py-2.5 text-sm font-semibold text-[#1F1A1C] transition group-hover:bg-[#FDF0F4] sm:self-auto">
           {price ? `Beli • ${price}` : "Lihat Event"}
           <ChevronRight size={15} />
         </span>
@@ -205,22 +205,26 @@ export default function UserDashboardPage() {
         </div>
       </section>
 
-      {/* Stat chips */}
+      {/* Account overview */}
       {!isSearching && (
-        <section className="mb-6 flex flex-wrap items-center gap-2">
+        <section className="mb-8 grid grid-cols-3 border-y border-[#E8E2E4] bg-white">
           {stats.map((s) => {
             const Icon = s.icon;
             return (
               <Link
                 key={s.label}
                 href={s.href}
-                className="inline-flex items-center gap-2 rounded-full border border-[#EFEAEB] bg-white px-3.5 py-1.5 text-sm transition hover:border-[#F4BBC9] hover:bg-[#FDF7F9]"
+                className="flex min-w-0 items-center gap-2 border-r border-[#EFEAEB] px-3 py-3.5 transition hover:bg-[#FDF7F9] last:border-r-0 sm:gap-3 sm:px-5"
               >
-                <Icon size={15} className="text-[#C2607A]" />
-                <span className="font-bold text-[#1F1A1C]">
-                  {loading ? "–" : s.value}
+                <Icon size={17} className="shrink-0 text-[#A94F68]" />
+                <span className="min-w-0">
+                  <span className="block text-lg font-semibold leading-tight text-[#1F1A1C]">
+                    {loading ? "–" : s.value}
+                  </span>
+                  <span className="block truncate text-[11px] text-[#8C8388] sm:text-xs">
+                    {s.label}
+                  </span>
                 </span>
-                <span className="text-[#8C8388]">{s.label}</span>
               </Link>
             );
           })}

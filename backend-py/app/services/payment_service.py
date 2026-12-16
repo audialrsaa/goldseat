@@ -1,19 +1,105 @@
 import midtransclient
+import requests
 
 from flask import current_app
 
 
+class MidtransConfigurationError(RuntimeError):
+    def __init__(self, reason, diagnostics):
+        super().__init__(reason)
+        self.diagnostics = diagnostics
+
+
+class _MidtransTimeoutClient:
+    def request(self, method, url, **kwargs):
+        kwargs.setdefault("timeout", (5, 20))
+        return requests.request(method, url, **kwargs)
+
+
 def get_midtrans_client():
+    is_production = current_app.config.get("MIDTRANS_IS_PRODUCTION", False)
+    server_key = current_app.config.get("MIDTRANS_SERVER_KEY")
+    server_key_available = isinstance(server_key, str) and bool(server_key.strip())
+    if not server_key_available:
+        key_prefix_category = "Missing"
+    elif server_key.startswith("SB-Mid-server-"):
+        key_prefix_category = "Sandbox"
+    elif server_key.startswith("Mid-server-"):
+        key_prefix_category = "Production"
+    else:
+        key_prefix_category = "Unknown"
 
-    return midtransclient.Snap(
-        is_production=current_app.config[
-            "MIDTRANS_IS_PRODUCTION"
-        ],
+    mode_is_valid = isinstance(is_production, bool)
+    if is_production is True:
+        sdk_mode = "Production"
+    elif is_production is False:
+        sdk_mode = "Sandbox"
+    else:
+        sdk_mode = "Invalid"
 
-        server_key=current_app.config[
-            "MIDTRANS_SERVER_KEY"
-        ]
+    if mode_is_valid and key_prefix_category in ("Sandbox", "Production"):
+        configuration_matches = (
+            (key_prefix_category == "Production") == is_production
+        )
+    elif mode_is_valid:
+        configuration_matches = False
+    else:
+        configuration_matches = None
+
+    validation_reason = None
+    if not server_key_available:
+        validation_reason = "server_key_missing"
+    elif not mode_is_valid:
+        validation_reason = "production_mode_invalid"
+    elif key_prefix_category == "Unknown":
+        validation_reason = "server_key_prefix_unrecognized"
+    elif not configuration_matches:
+        validation_reason = "server_key_environment_mismatch"
+
+    if validation_reason:
+        diagnostics = {
+            "server_key_available": server_key_available,
+            "key_prefix_category": key_prefix_category,
+            "sdk_mode": sdk_mode,
+            "configuration_matches": configuration_matches,
+            "validation_reason": validation_reason,
+        }
+        raise MidtransConfigurationError(validation_reason, diagnostics)
+
+    client = midtransclient.Snap(
+        is_production=is_production,
+        server_key=server_key,
     )
+    client.http_client.http_client = _MidtransTimeoutClient()
+    return client
+
+
+def should_simulate_refund():
+    is_production = current_app.config.get("MIDTRANS_IS_PRODUCTION", False)
+    mock_refund = current_app.config.get("MIDTRANS_MOCK_REFUND", False)
+    diagnostics = {
+        "mock_refund_enabled": mock_refund is True,
+        "sdk_mode": (
+            "Production" if is_production is True
+            else "Sandbox" if is_production is False
+            else "Invalid"
+        ),
+    }
+
+    if not isinstance(is_production, bool) or not isinstance(mock_refund, bool):
+        diagnostics["validation_reason"] = "refund_simulation_config_invalid"
+        raise MidtransConfigurationError(
+            "refund_simulation_config_invalid",
+            diagnostics,
+        )
+    if is_production and mock_refund:
+        diagnostics["validation_reason"] = "mock_refund_forbidden_in_production"
+        raise MidtransConfigurationError(
+            "mock_refund_forbidden_in_production",
+            diagnostics,
+        )
+
+    return mock_refund
 
 
 def create_snap_transaction(

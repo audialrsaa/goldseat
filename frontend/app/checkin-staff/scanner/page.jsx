@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ScanLine,
@@ -74,6 +74,8 @@ export default function CheckinScannerPage() {
   const scannerRef = useRef(null);
   const scannerInstanceRef = useRef(null);
   const scanLockRef = useRef(false);
+  const processedCodesRef = useRef(new Set());
+  const resumeCameraAfterSuccessRef = useRef(false);
   const mountedRef = useRef(false);
 
   async function loadScannerData() {
@@ -119,9 +121,10 @@ export default function CheckinScannerPage() {
 
   useEffect(() => {
     mountedRef.current = true;
-    loadScannerData();
+    const timer = setTimeout(() => loadScannerData(), 0);
 
     return () => {
+      clearTimeout(timer);
       mountedRef.current = false;
 
       const scanner = scannerInstanceRef.current;
@@ -132,7 +135,7 @@ export default function CheckinScannerPage() {
     };
   }, []);
 
-  async function stopCamera() {
+  const stopCamera = useCallback(async () => {
     const scanner = scannerInstanceRef.current;
 
     if (!scanner) {
@@ -165,7 +168,7 @@ export default function CheckinScannerPage() {
         setScannerLoading(false);
       }
     }
-  }
+  }, []);
 
   async function handleEventChange(eventId) {
     if (scannerInstanceRef.current) {
@@ -188,14 +191,25 @@ export default function CheckinScannerPage() {
     }
   }
 
-  async function processCheckin(code) {
+  const processCheckin = useCallback(async (code, { source = "manual" } = {}) => {
     const cleanCode = String(code || "").trim();
 
-    if (!cleanCode || !event || scanLockRef.current) {
+    if (!cleanCode || !event) {
       return;
     }
 
+    if (processedCodesRef.current.has(cleanCode)) {
+      if (source === "manual") {
+        setError("QR atau kode tiket ini sudah berhasil diproses.");
+      }
+      return;
+    }
+
+    if (scanLockRef.current) return;
+
     scanLockRef.current = true;
+    resumeCameraAfterSuccessRef.current = false;
+    const resumeCamera = Boolean(scannerInstanceRef.current?.isScanning);
 
     setError("");
     setResult(null);
@@ -225,29 +239,35 @@ export default function CheckinScannerPage() {
         event_id: event.id,
       });
 
+      processedCodesRef.current.add(cleanCode);
+      resumeCameraAfterSuccessRef.current = resumeCamera;
       setResult(response);
       setQrCode("");
 
-      const history = await fetchCheckinHistory({
-        page: 1,
-        perPage: 5,
-      });
-
-      setRecentCheckins(history.data || []);
+      try {
+        const history = await fetchCheckinHistory({
+          page: 1,
+          perPage: 5,
+        });
+        setRecentCheckins(history.data || []);
+      } catch (historyError) {
+        console.error("Check-in tersimpan, tetapi riwayat gagal dimuat:", historyError);
+        setError("Check-in berhasil, tetapi riwayat terbaru gagal dimuat. Silakan refresh.");
+      }
     } catch (err) {
       setError(err.message || "Check-in gagal.");
     } finally {
       setSubmitting(false);
       scanLockRef.current = false;
     }
-  }
+  }, [event, stopCamera]);
 
   async function handleManualSubmit(e) {
     e.preventDefault();
     await processCheckin(qrCode);
   }
 
-  async function startCamera() {
+  const startCamera = useCallback(async () => {
     if (!event) {
       setScannerError("Pilih event terlebih dahulu.");
       return;
@@ -308,7 +328,7 @@ export default function CheckinScannerPage() {
         },
         async (decodedText) => {
           if (scanLockRef.current) return;
-          await processCheckin(decodedText);
+          await processCheckin(decodedText, { source: "camera" });
         },
         () => {}
       );
@@ -343,7 +363,14 @@ export default function CheckinScannerPage() {
         setScannerLoading(false);
       }
     }
-  }
+  }, [
+    cameraId,
+    event,
+    processCheckin,
+    scannerActive,
+    scannerLoading,
+    submitting,
+  ]);
 
   async function switchCamera() {
     if (!scannerActive || submitting) return;
@@ -358,6 +385,22 @@ export default function CheckinScannerPage() {
 
   const ticket = result?.ticket || result?.data?.ticket;
   const checkin = result?.checkin || result?.data?.checkin;
+
+  useEffect(() => {
+    if (!result || submitting) return undefined;
+
+    const timer = setTimeout(() => {
+      const shouldResumeCamera = resumeCameraAfterSuccessRef.current;
+      resumeCameraAfterSuccessRef.current = false;
+      setResult(null);
+
+      if (shouldResumeCamera && mountedRef.current) {
+        startCamera();
+      }
+    }, 3500);
+
+    return () => clearTimeout(timer);
+  }, [result, submitting, startCamera]);
 
   return (
     <main className="min-h-screen bg-zinc-950 px-4 py-8 text-white sm:px-6 lg:px-8">
@@ -471,11 +514,15 @@ export default function CheckinScannerPage() {
 
               {/* RESULT */}
               {result && (
-                <div className="mb-5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-5">
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mb-5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-5"
+                >
                   <div className="flex items-center gap-3 text-emerald-400">
                     <CheckCircle2 size={24} />
                     <h3 className="font-semibold">
-                      Check-in berhasil!
+                      Check-in berhasil disimpan
                     </h3>
                   </div>
 
@@ -510,7 +557,7 @@ export default function CheckinScannerPage() {
                   </div>
 
                   <p className="mt-4 text-xs text-emerald-300">
-                    Tiket berhasil diverifikasi dan dicatat.
+                    Tiket sudah tercatat di riwayat. Scanner kembali siap dalam beberapa detik.
                   </p>
                 </div>
               )}

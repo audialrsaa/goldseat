@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -6,6 +7,8 @@ from flask import Flask
 
 from app.controllers import ticket_controller
 from app.extensions import db
+from app.models.checkin import Checkin
+from app.models.ticket import Ticket
 
 
 class TicketCheckinTests(unittest.TestCase):
@@ -244,6 +247,25 @@ class TicketCheckinTests(unittest.TestCase):
         ticket_query.filter_by.return_value.with_for_update.assert_called_once()
         add_checkin.assert_called_once()
         commit.assert_called_once()
+
+    def test_ticket_serializer_includes_latest_checkin_time(self):
+        ticket = Ticket(
+            id=5,
+            order_item_id=10,
+            ticket_number="TICKET-5",
+            qr_code="qr-5",
+            owner_name="Ticket Owner",
+            status="used",
+            checkins=[
+                Checkin(checked_in_at=datetime(2026, 12, 16, 1, 0)),
+                Checkin(checked_in_at=datetime(2026, 12, 16, 2, 0)),
+            ],
+        )
+
+        self.assertEqual(
+            ticket.to_dict()["checked_in_at"],
+            "2026-12-16T02:00:00",
+        )
 
     def test_existing_staff_roles_remain_compatible_without_event_id(self):
         ticket_query = self._ticket_query(self._ticket())

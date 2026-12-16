@@ -601,32 +601,70 @@ def notify_payment_success(order, payment=None, commit=True):
     return customer_notification
 
 
-def notify_refund_processed(refund, commit=True):
+def notify_refund_processed(refund, commit=True, is_simulated=False):
     """Notify active super admins after a refund has been processed."""
     if not refund:
         return []
 
     user_ids = get_active_super_admin_user_ids()
-    if not user_ids:
-        return []
-
     amount_value = float(refund.amount or 0)
-    return create_bulk_notifications(
-        user_ids=user_ids,
-        notif_type=NOTIFICATION_TYPE_REFUND,
-        title="Refund Berhasil Diproses",
-        message=(
-            f"Refund #{refund.id} untuk pesanan #{refund.order_id} "
-            f"sebesar {_format_idr(amount_value)} berhasil diproses."
-        ),
-        data={
-            "refund_id": refund.id,
-            "order_id": refund.order_id,
-            "amount": amount_value,
-        },
-        dedupe_key=f"refund:refund:{refund.id}",
-        commit=commit,
-    )
+    notifications = []
+    if user_ids:
+        notifications.extend(create_bulk_notifications(
+            user_ids=user_ids,
+            notif_type=NOTIFICATION_TYPE_REFUND,
+            title=(
+                "Simulasi Refund Diproses"
+                if is_simulated
+                else "Refund Berhasil Diproses"
+            ),
+            message=(
+                (
+                    f"SIMULASI: refund #{refund.id} untuk pesanan "
+                    f"#{refund.order_id} sebesar {_format_idr(amount_value)} "
+                    "diproses secara internal. Tidak ada dana yang "
+                    "dikembalikan dan Midtrans tidak dipanggil."
+                )
+                if is_simulated
+                else (
+                    f"Refund #{refund.id} untuk pesanan #{refund.order_id} "
+                    f"sebesar {_format_idr(amount_value)} berhasil diproses."
+                )
+            ),
+            data={
+                "refund_id": refund.id,
+                "order_id": refund.order_id,
+                "amount": amount_value,
+                "is_simulated": is_simulated,
+            },
+            dedupe_key=f"refund:refund:{refund.id}",
+            commit=commit,
+        ))
+
+    if is_simulated and refund.requested_by is not None:
+        customer_notification = create_notification(
+            user_id=refund.requested_by,
+            notif_type=NOTIFICATION_TYPE_REFUND,
+            title="SIMULASI Refund Diproses",
+            message=(
+                f"SIMULASI: refund #{refund.id} untuk pesanan "
+                f"#{refund.order_id} sebesar {_format_idr(amount_value)} "
+                "diproses secara internal. Dana tidak dikembalikan; "
+                "Midtrans tidak dipanggil."
+            ),
+            data={
+                "refund_id": refund.id,
+                "order_id": refund.order_id,
+                "amount": amount_value,
+                "is_simulated": True,
+            },
+            dedupe_key=f"refund:refund:{refund.id}:customer",
+            commit=commit,
+        )
+        if customer_notification:
+            notifications.append(customer_notification)
+
+    return notifications
 
 
 def notify_tickets_issued(order, tickets, commit=True):

@@ -15,6 +15,11 @@ from app.models.order import Order
 from app.models.order_item import OrderItem
 from app.models.order_voucher import OrderVoucher
 from app.models.payment import Payment
+from app.models.refund import Refund
+from app.models.checkin import Checkin
+from app.models.ticket import Ticket
+from app.models.ticket_category import TicketCategory
+from app.models.event import Event
 from app.models.voucher import Voucher
 from app.models.voucher_claim import VoucherClaim
 from app.controllers.order_item_controller import (
@@ -84,12 +89,232 @@ def get_my_orders():
         .all()
     )
 
+    if not orders:
+        return jsonify({
+            "status": "success",
+            "data": [],
+        }), 200
+
+    order_ids = [order.id for order in orders]
+    payments = Payment.query.filter(
+        Payment.order_id.in_(order_ids)
+    ).order_by(
+        Payment.id.asc()
+    ).all()
+    refunds = Refund.query.filter(
+        Refund.order_id.in_(order_ids),
+        Refund.requested_by == user_id,
+    ).order_by(
+        Refund.id.desc()
+    ).all()
+    event_items = db.session.query(
+        OrderItem.order_id,
+        TicketCategory.name,
+        Event.title,
+        Event.event_date,
+        OrderItem.qty,
+    ).join(
+        TicketCategory,
+        TicketCategory.id == OrderItem.ticket_category_id,
+    ).join(
+        Event,
+        Event.id == TicketCategory.event_id,
+    ).filter(
+        OrderItem.order_id.in_(order_ids)
+    ).all()
+    ticket_statuses = db.session.query(
+        OrderItem.order_id,
+        Ticket.status,
+    ).join(
+        Ticket,
+        Ticket.order_item_id == OrderItem.id,
+    ).filter(
+        OrderItem.order_id.in_(order_ids)
+    ).all()
+    checked_in_order_ids = {
+        order_id
+        for (order_id,) in db.session.query(
+            OrderItem.order_id
+        ).join(
+            Ticket,
+            Ticket.order_item_id == OrderItem.id,
+        ).join(
+            Checkin,
+            Checkin.ticket_id == Ticket.id,
+        ).filter(
+            OrderItem.order_id.in_(order_ids)
+        ).distinct().all()
+    }
+    used_ticket_order_ids = checked_in_order_ids | {
+        order_id
+        for order_id, ticket_status in ticket_statuses
+        if ticket_status == "used"
+    }
+
+    payments_by_order = {}
+    refunds_by_order = {}
+    event_items_by_order = {}
+    ticket_statuses_by_order = {}
+    simulated_refund_ids = set()
+
+    for payment in payments:
+        payments_by_order.setdefault(payment.order_id, []).append(payment)
+        raw_response = payment.raw_response
+        if not isinstance(raw_response, dict):
+            continue
+        simulations = raw_response.get("refund_simulations")
+        if not isinstance(simulations, list):
+            continue
+        simulated_refund_ids.update(
+            str(event["refund_id"])
+            for event in simulations
+            if (
+                isinstance(event, dict)
+                and event.get("is_simulated") is True
+                and event.get("refund_id") is not None
+            )
+        )
+
+    for refund in refunds:
+        refunds_by_order.setdefault(refund.order_id, []).append(refund)
+
+    for order_id, category_name, event_title, event_date, quantity in event_items:
+        event_items_by_order.setdefault(order_id, []).append({
+            "event_title": event_title,
+            "event_date": event_date.isoformat() if event_date else None,
+            "ticket_category_name": category_name,
+            "quantity": quantity,
+        })
+
+    for order_id, ticket_status in ticket_statuses:
+        status_counts = ticket_statuses_by_order.setdefault(order_id, {})
+        status_counts[ticket_status] = status_counts.get(ticket_status, 0) + 1
+
+    orders_data = []
+    for order in orders:
+        order_payments = payments_by_order.get(order.id, [])
+        order_refunds = refunds_by_order.get(order.id, [])
+        successful_midtrans = [
+            payment
+            for payment in order_payments
+            if payment.provider == "midtrans" and payment.status == "success"
+        ]
+        processed_refunds = [
+            refund for refund in order_refunds
+            if refund.status == "processed"
+        ]
+        legacy_processed_refunds = [
+            refund for refund in processed_refunds
+            if refund.payment_id is None
+        ]
+        has_legacy_refund_conflict = bool(
+            legacy_processed_refunds and len(successful_midtrans) != 1
+        )
+        has_used_tickets = order.id in used_ticket_order_ids
+        order_refundable = order.status in ("paid", "partially_refunded")
+        order_data = order.to_dict()
+        order_data["event_items"] = event_items_by_order.get(order.id, [])
+        order_data["ticket_status_counts"] = ticket_statuses_by_order.get(
+            order.id,
+            {},
+        )
+        order_data["refunds"] = [
+            {
+                "id": refund.id,
+                "payment_id": refund.payment_id,
+                "reason": refund.reason,
+                "amount": float(refund.amount),
+                "status": refund.status,
+                "refund_method": refund.refund_method,
+                "is_simulated": str(refund.id) in simulated_refund_ids,
+                "created_at": (
+                    refund.created_at.isoformat()
+                    if refund.created_at
+                    else None
+                ),
+                "processed_at": (
+                    refund.processed_at.isoformat()
+                    if refund.processed_at
+                    else None
+                ),
+            }
+            for refund in order_refunds
+            if refund.status in ("requested", "processed", "rejected")
+        ]
+        order_data["refund_payments"] = []
+
+        for payment in order_payments:
+            payment_refunds = [
+                refund for refund in processed_refunds
+                if refund.payment_id == payment.id
+            ]
+            if len(successful_midtrans) == 1:
+                payment_refunds.extend(legacy_processed_refunds)
+
+            refunded_amount = sum(
+                (Decimal(str(refund.amount)) for refund in payment_refunds),
+                Decimal("0"),
+            )
+            payment_amount = Decimal(str(payment.amount))
+            remaining_amount = max(payment_amount - refunded_amount, Decimal("0"))
+            active_refund = any(
+                refund.status in ("requested", "approved")
+                and (
+                    refund.payment_id is None
+                    or refund.payment_id == payment.id
+                )
+                for refund in order_refunds
+            )
+            is_late_payment = payment.late_settlement_at is not None
+            payment_is_valid = (
+                payment.provider == "midtrans"
+                and payment.status == "success"
+                and payment.paid_at is not None
+                and bool(payment.transaction_id)
+            )
+            max_request_amount = max(
+                remaining_amount - (Decimal("1") if has_used_tickets else Decimal("0")),
+                Decimal("0"),
+            )
+            max_request_amount = int(max_request_amount)
+            can_request = (
+                payment_is_valid
+                and (order_refundable or is_late_payment)
+                and remaining_amount > 0
+                and not active_refund
+                and not has_legacy_refund_conflict
+                and max_request_amount > 0
+            )
+
+            order_data["refund_payments"].append({
+                "id": payment.id,
+                "provider": payment.provider,
+                "status": payment.status,
+                "amount": float(payment.amount),
+                "payment_method": payment.payment_method,
+                "paid_at": (
+                    payment.paid_at.isoformat()
+                    if payment.paid_at
+                    else None
+                ),
+                "late_settlement_at": (
+                    payment.late_settlement_at.isoformat()
+                    if payment.late_settlement_at
+                    else None
+                ),
+                "remaining_amount": float(remaining_amount),
+                "max_request_amount": max_request_amount,
+                "has_active_refund": active_refund,
+                "has_legacy_refund_conflict": has_legacy_refund_conflict,
+                "has_used_tickets": has_used_tickets,
+                "can_request": can_request,
+            })
+
+        orders_data.append(order_data)
+
     return jsonify({
         "status": "success",
-        "data": [
-            order.to_dict()
-            for order in orders
-        ]
+        "data": orders_data,
     }), 200
 
 

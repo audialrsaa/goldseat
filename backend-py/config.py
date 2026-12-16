@@ -50,3 +50,6 @@ class Config:
     MIDTRANS_IS_PRODUCTION = (
         os.getenv("MIDTRANS_IS_PRODUCTION", "false").lower() == "true"
     )
+    MIDTRANS_MOCK_REFUND = (
+        os.getenv("MIDTRANS_MOCK_REFUND", "false").strip().lower() == "true"
+    )

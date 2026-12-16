@@ -179,6 +179,8 @@ class Refund(db.Model):
 
             "refund_method": self.refund_method,
 
+            "is_simulated": False,
+
             "created_at": (
                 self.created_at.isoformat()
                 if self.created_at

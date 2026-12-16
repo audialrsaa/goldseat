@@ -4,11 +4,13 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import Image from "next/image";
 import { QRCodeSVG } from "qrcode.react";
 import {
   AlertCircle,
   ArrowLeft,
   CalendarDays,
+  CheckCircle2,
   Clock,
   Download,
   MapPin,
@@ -31,8 +33,8 @@ const STATUS_META = {
     className: "border-emerald-200 bg-emerald-50 text-emerald-700",
   },
   used: {
-    label: "Terpakai",
-    className: "border-[#EFEAEB] bg-[#F3F4F6] text-[#8C8388]",
+    label: "Sudah Check-in",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
   },
   transferred: {
     label: "Dipindahtangankan",
@@ -43,6 +45,26 @@ const STATUS_META = {
     className: "border-rose-200 bg-rose-50 text-rose-600",
   },
 };
+
+function formatCheckinDateTime(value) {
+  if (!value) return null;
+
+  const dateValue =
+    typeof value === "string" &&
+    !value.endsWith("Z") &&
+    !/[+-]\d{2}:\d{2}$/.test(value)
+      ? `${value}Z`
+      : value;
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) return value;
+
+  return new Intl.DateTimeFormat("id-ID", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+}
 
 function InfoRow({ icon: Icon, label, value }) {
   return (
@@ -121,6 +143,7 @@ export default function UserTicketDetailPage() {
 
   useEffect(() => {
     let active = true;
+    document.body.classList.add("ticket-print-page");
 
     async function load() {
       setLoading(true);
@@ -171,6 +194,7 @@ export default function UserTicketDetailPage() {
     load();
     return () => {
       active = false;
+      document.body.classList.remove("ticket-print-page");
     };
   }, [id]);
 
@@ -192,10 +216,16 @@ export default function UserTicketDetailPage() {
     "E-Ticket";
 
   const categoryName =
+    ticket?.ticket_category_name ||
     event?.category_name ||
     ticket?.category_name ||
     ticket?.event_category_name ||
     null;
+  const checkedInAt = formatCheckinDateTime(ticket?.checked_in_at);
+  const hasActiveQr =
+    ["issued", "transferred"].includes(ticket?.status) && ticket?.qr_code;
+  const eventDate = event?.event_date || ticket?.event_date;
+  const eventStartTime = event?.start_time || ticket?.start_time;
 
   const handleDownloadQr = () => {
     const name = `${ticket?.ticket_number || "tiket"}-QR.png`;
@@ -203,7 +233,7 @@ export default function UserTicketDetailPage() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-xl px-4 py-6 sm:px-6">
+    <main className="mx-auto w-full max-w-xl px-4 py-6 sm:px-6 print:mx-0 print:w-full print:max-w-none print:p-0">
       <Link
         href="/user/tickets"
         className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-[#8C8388] transition hover:text-[#C2607A] print:hidden"
@@ -234,8 +264,33 @@ export default function UserTicketDetailPage() {
 
       {!loading && !error && ticket && (
         <>
-          <article className="overflow-hidden rounded-3xl border border-[#EFEAEB] bg-white">
-            <header className="bg-[#FDF0F4] p-5">
+          <article
+            id="ticket-print"
+            className="ticket-print-sheet overflow-hidden rounded-3xl border border-[#EFEAEB] bg-white"
+          >
+            <header
+              className={`ticket-print-header p-5 ${
+                ticket.status === "used" ? "bg-emerald-50" : "bg-[#FDF0F4]"
+              }`}
+            >
+              <div className="ticket-print-brand">
+                <Image
+                  src="/logo/SM%20Logo.jpg"
+                  alt="SMEncore"
+                  width={40}
+                  height={40}
+                  className="ticket-print-logo"
+                />
+                <div>
+                  <p className="text-sm font-bold tracking-tight text-[#1F1A1C]">
+                    SMEncore
+                  </p>
+                  <p className="text-[9px] font-medium uppercase tracking-[0.18em] text-[#8C8388]">
+                    Live event ticket
+                  </p>
+                </div>
+                <span className="ticket-print-label">ADMIT ONE</span>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={`inline-block rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${status.className}`}
@@ -248,42 +303,68 @@ export default function UserTicketDetailPage() {
                     {categoryName}
                   </span>
                 )}
-                {ticket.ticket_category_name && (
-                  <span className="rounded-full bg-white/70 px-2.5 py-0.5 text-[11px] font-medium text-[#8C8388]">
-                    {ticket.ticket_category_name}
-                  </span>
-                )}
               </div>
               <h2 className="mt-3 text-xl font-bold text-[#1F1A1C]">
                 {eventTitle}
               </h2>
             </header>
 
-            <div className="space-y-4 p-5">
-              {event?.event_date && (
+            <div className="ticket-print-body">
+              <div className="ticket-print-details space-y-4 p-5">
+                {eventDate && (
+                  <InfoRow
+                    icon={CalendarDays}
+                    label="Tanggal"
+                    value={formatEventDate(eventDate)}
+                  />
+                )}
+                {eventStartTime && (
+                  <InfoRow
+                    icon={Clock}
+                    label="Waktu"
+                    value={formatEventTime({
+                      ...event,
+                      start_time: eventStartTime,
+                      end_time: event?.end_time || ticket?.end_time,
+                    })}
+                  />
+                )}
+                {venue && (
+                  <InfoRow icon={MapPin} label="Lokasi" value={venue} />
+                )}
                 <InfoRow
-                  icon={CalendarDays}
-                  label="Tanggal"
-                  value={formatEventDate(event.event_date)}
+                  icon={User}
+                  label="Pemilik"
+                  value={ticket.owner_name || "-"}
                 />
-              )}
-              {event?.start_time && (
-                <InfoRow
-                  icon={Clock}
-                  label="Waktu"
-                  value={formatEventTime(event)}
-                />
-              )}
-              {venue && <InfoRow icon={MapPin} label="Lokasi" value={venue} />}
-              <InfoRow
-                icon={User}
-                label="Pemilik"
-                value={ticket.owner_name || "-"}
-              />
-            </div>
+              </div>
 
-            <div className="flex flex-col items-center border-t border-dashed border-[#EFEAEB] p-6">
-              {ticket.status === "issued" && ticket.qr_code ? (
+            {ticket.status === "used" && (
+              <section className="ticket-checkin-summary mx-5 mb-5 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 sm:mx-6">
+                <div className="flex items-start gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                    <CheckCircle2 size={19} />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-emerald-900">
+                      Tiket berhasil digunakan
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-emerald-800">
+                      Check-in telah tercatat. QR tiket ini sudah dinonaktifkan
+                      dan tidak dapat digunakan kembali.
+                    </p>
+                    {checkedInAt && (
+                      <p className="mt-3 text-xs font-medium text-emerald-900">
+                        Waktu check-in: {checkedInAt}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            <div className="ticket-print-code flex flex-col items-center border-t border-dashed border-[#EFEAEB] p-6">
+              {hasActiveQr ? (
                 <>
                   <div ref={qrWrapRef}>
                     <QRCodeSVG value={String(ticket.qr_code)} size={180} />
@@ -291,20 +372,35 @@ export default function UserTicketDetailPage() {
                   <p className="mt-3 text-xs text-[#8C8388]">
                     Tunjukkan QR ini ke petugas di pintu masuk
                   </p>
+                  {ticket.status === "transferred" && (
+                    <p className="mt-1 text-xs text-violet-600">
+                      Tiket transfer aktif atas nama pemilik saat ini.
+                    </p>
+                  )}
                 </>
+              ) : ticket.status === "used" ? (
+                <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+                  <CheckCircle2 size={18} />
+                  QR tidak aktif setelah check-in
+                </div>
+              ) : ticket.status === "cancelled" ? (
+                <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                  QR dinonaktifkan karena tiket dibatalkan.
+                </p>
               ) : (
-                <p className="text-sm text-[#8C8388]">
-                  QR tidak tersedia untuk tiket ini
+                <p className="rounded-xl bg-[#F3F4F6] px-4 py-3 text-sm text-[#8C8388]">
+                  QR tiket tidak aktif.
                 </p>
               )}
               <p className="mt-2 font-mono text-sm font-bold text-[#1F1A1C]">
                 {ticket.ticket_number}
               </p>
             </div>
+            </div>
           </article>
 
           <div className="mt-4 space-y-2 print:hidden">
-            {ticket.status === "issued" && ticket.qr_code && (
+            {hasActiveQr && (
               <button
                 type="button"
                 onClick={handleDownloadQr}
@@ -321,8 +417,12 @@ export default function UserTicketDetailPage() {
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#C2607A] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#A94F68]"
             >
               <Printer size={17} />
-              Cetak / Simpan PDF
+              Cetak Tiket / Simpan sebagai PDF
             </button>
+            <p className="text-center text-xs leading-relaxed text-[#8C8388]">
+              Pada dialog cetak, nonaktifkan opsi <strong>Header and footers</strong>{" "}
+              agar URL halaman tidak ikut tercetak.
+            </p>
           </div>
         </>
       )}
