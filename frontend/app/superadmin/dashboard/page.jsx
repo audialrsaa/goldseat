@@ -1,8 +1,15 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  CalendarCheck2,
+  CalendarRange,
+  Download,
+  RotateCcw,
+  Ticket,
+  Wallet,
+} from "lucide-react";
 
 import {
   fetchDashboardStats,
@@ -10,23 +17,27 @@ import {
   formatRupiahShort,
   formatTimeAgo,
 } from "@/lib/dashboard-api";
-
 import { useAuth } from "@/lib/auth-context";
+import {
+  AdminAlert,
+  AdminPageHeader,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
 const activityDotColor = {
-  order: "bg-emerald-400",
-  event: "bg-amber-400",
-  refund: "bg-rose-400",
-  voucher: "bg-violet-400",
-  staff: "bg-sky-400",
+  order: "bg-emerald-500",
+  event: "bg-amber-500",
+  refund: "bg-rose-500",
+  voucher: "bg-[#C65C7F]",
+  staff: "bg-[#3A252D]",
 };
 
 function StatSkeleton() {
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5">
-      <div className="h-2.5 w-20 rounded bg-zinc-800 animate-pulse" />
-      <div className="mt-3 h-7 w-24 rounded bg-zinc-800 animate-pulse" />
-      <div className="mt-2 h-3 w-16 rounded bg-zinc-800 animate-pulse" />
+    <div className={`${adminClasses.card} p-5`}>
+      <div className="h-3 w-24 animate-pulse rounded bg-[#FAE6E7]" />
+      <div className="mt-3.5 h-8 w-28 animate-pulse rounded-lg bg-[#FAE6E7]" />
+      <div className="mt-3 h-3 w-20 animate-pulse rounded bg-[#FAE6E7]/70" />
     </div>
   );
 }
@@ -39,30 +50,67 @@ function StatCard({
   deltaSuffix,
   invertColor,
   forceUp,
+  icon: Icon,
+  featured = false,
 }) {
   const isUp = forceUp || deltaValue >= 0;
   const positiveIsGood = !invertColor;
   const isGood = isUp ? positiveIsGood : !positiveIsGood;
-
   const arrow = isUp ? "▲" : "▼";
 
   const text = deltaLabel
     ? `▲ ${deltaLabel}`
     : `${arrow} ${Math.abs(deltaValue)}${deltaSuffix ?? ""}`;
 
+  if (featured) {
+    return (
+      <div className="rounded-2xl border border-[#3A252D] bg-[#3A252D] p-5 text-[#F7EEED] shadow-md shadow-[#3A252D]/15">
+        <div className="flex items-start justify-between gap-3">
+          <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#F6A6BB]/85">
+            {label}
+          </span>
+          {Icon && (
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F191AC]/15 text-[#F6A6BB]">
+              <Icon size={17} />
+            </span>
+          )}
+        </div>
+
+        <div className="font-display mt-3 text-2xl font-semibold tracking-[-0.03em] text-[#F7EEED] tabular-nums sm:text-[26px]">
+          {value}
+        </div>
+
+        <div
+          className={`mt-2.5 flex items-center gap-1 text-xs font-medium ${
+            isGood ? "text-emerald-300" : "text-rose-300"
+          }`}
+        >
+          {text}
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5">
-      <div className="font-mono text-[10.5px] uppercase tracking-widest text-zinc-500">
-        {label}
+    <div className={`${adminClasses.card} p-5 transition hover:border-[#3A252D]/20`}>
+      <div className="flex items-start justify-between gap-3">
+        <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#3A252D]/55">
+          {label}
+        </span>
+        {Icon && (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F191AC]/35 bg-[#FAE6E7] text-[#C65C7F]">
+            <Icon size={17} />
+          </span>
+        )}
       </div>
 
-      <div className="font-display mt-2.5 text-[27px] font-bold text-zinc-50">
+      <div className="font-display mt-3 text-2xl font-semibold tracking-[-0.03em] text-[#3A252D] tabular-nums sm:text-[26px]">
         {value}
       </div>
 
       <div
-        className={`flex items-center gap-1 text-[12.5px] ${
-          isGood ? "text-emerald-400" : "text-rose-400"
+        className={`mt-2.5 flex items-center gap-1 text-xs font-semibold ${
+          isGood ? "text-emerald-700" : "text-rose-700"
         }`}
       >
         {text}
@@ -103,255 +151,203 @@ export default function SuperAdminDashboardPage() {
   }, [user]);
 
   const grafik = stats?.grafik_penjualan ?? [];
-
-  const maxTotal = Math.max(
-    1,
-    ...grafik.map((g) => g.total)
-  );
+  const maxTotal = Math.max(1, ...grafik.map((g) => g.total));
 
   if (authLoading || !user) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0e]">
-        <div className="text-sm text-zinc-500">
-          Loading...
-        </div>
+      <div className="flex min-h-[60vh] items-center justify-center text-sm font-medium text-[#3A252D]/60">
+        Memuat dashboard...
       </div>
     );
   }
 
   return (
-    <div className="bg-[#0a0a0e] font-sans text-zinc-100">
-        <main className="px-6 pb-10 pt-7 md:px-8">
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Executive overview"
+        title="Dashboard"
+        description="Ringkasan performa seluruh event, penjualan tiket, dan aktivitas operasional di SMEncore."
+        actions={
+          <>
+            <button type="button" className={adminClasses.btnSecondary}>
+              <CalendarRange size={15} />
+              <span>30 Hari Terakhir</span>
+            </button>
+            <button type="button" className={adminClasses.btnPrimary}>
+              <Download size={15} />
+              <span>Export Ringkasan</span>
+            </button>
+          </>
+        }
+      />
 
-          <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+      {error && (
+        <AdminAlert type="error" title="Gagal memuat data dashboard">
+          {error}. Pastikan endpoint GET /api/admin/dashboard sudah aktif dan token super admin valid.
+        </AdminAlert>
+      )}
 
+      {/* STAT CARDS */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {loading || !stats ? (
+          <>
+            <StatSkeleton />
+            <StatSkeleton />
+            <StatSkeleton />
+            <StatSkeleton />
+          </>
+        ) : (
+          <>
+            <StatCard
+              featured
+              icon={Wallet}
+              label="Total Revenue"
+              value={formatRupiahShort(stats.total_revenue.value)}
+              deltaValue={stats.total_revenue.growth_percent}
+              deltaSuffix="% dari bulan lalu"
+            />
+
+            <StatCard
+              icon={CalendarCheck2}
+              label="Event Aktif"
+              value={formatNumber(stats.event_aktif.value)}
+              deltaLabel={`${stats.event_aktif.new_this_period} event baru`}
+              deltaValue={stats.event_aktif.new_this_period}
+              forceUp
+            />
+
+            <StatCard
+              icon={Ticket}
+              label="Tiket Terjual"
+              value={formatNumber(stats.tiket_terjual.value)}
+              deltaValue={stats.tiket_terjual.growth_percent}
+              deltaSuffix="%"
+            />
+
+            <StatCard
+              icon={RotateCcw}
+              label="Refund Diproses"
+              value={formatRupiahShort(stats.refund_diproses.value)}
+              deltaValue={stats.refund_diproses.growth_percent}
+              deltaSuffix="%"
+              invertColor
+            />
+          </>
+        )}
+      </section>
+
+      {/* ANALYTICS & ACTIVITY */}
+      <section className="grid grid-cols-1 gap-5 xl:grid-cols-[1.55fr_1fr]">
+        {/* GRAFIK PENJUALAN */}
+        <div className={`${adminClasses.card} p-6`}>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-[#3A252D]/8 pb-4">
             <div>
-              <h1 className="font-display text-[26px] font-bold">
-                Dashboard
-              </h1>
-
-              <p className="mt-1.5 text-[13.5px] text-zinc-500">
-                Ringkasan performa seluruh event di SMEncore
+              <h2 className="font-display text-base font-semibold tracking-[-0.02em] text-[#3A252D]">
+                Grafik Penjualan
+              </h2>
+              <p className="mt-0.5 text-xs text-[#3A252D]/55">
+                Volume transaksi harian dalam 7 hari terakhir
               </p>
             </div>
 
-            <div className="flex gap-2.5">
-
-              <button className="rounded-[9px] border border-zinc-800 bg-zinc-950/60 px-4 py-2 text-[13px] text-zinc-300">
-                30 Hari Terakhir
-              </button>
-
-              <button className="rounded-[9px] bg-gradient-to-br from-amber-400 to-amber-600 px-4 py-2 text-[13px] font-semibold text-zinc-950">
-                Export Ringkasan
-              </button>
-
+            <div className="flex items-center gap-4 text-xs text-[#3A252D]/60">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[#F191AC]" />
+                Puncak
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[#3A252D]" />
+                Harian
+              </span>
             </div>
           </div>
 
-          {error && (
-            <div className="mb-5 rounded-xl border border-rose-900/60 bg-rose-950/40 px-4 py-3 text-[13px] text-rose-300">
-              Gagal memuat data dashboard: {error}. Pastikan endpoint
-              GET /api/admin/dashboard sudah aktif dan token super admin valid.
+          {grafik.length === 0 ? (
+            <div className="flex h-52 items-center justify-center rounded-xl border border-dashed border-[#3A252D]/15 bg-[#FDF7F7] text-sm text-[#3A252D]/55">
+              {loading ? "Memuat grafik..." : "Belum ada data penjualan"}
+            </div>
+          ) : (
+            <div className="flex h-56 items-end justify-between gap-2.5 pt-4 sm:gap-4">
+              {grafik.map((point) => {
+                const isPeak = point.total === maxTotal && maxTotal > 0;
+                const heightPct = Math.max(8, (point.total / maxTotal) * 100);
+
+                return (
+                  <div
+                    key={point.date}
+                    className="group flex h-full flex-1 flex-col items-center justify-end gap-2.5"
+                  >
+                    <span className="font-mono text-[10px] font-medium text-[#3A252D]/55 opacity-0 transition group-hover:opacity-100">
+                      {formatRupiahShort(point.total)}
+                    </span>
+
+                    <div
+                      className={`w-full max-w-[44px] rounded-t-xl rounded-b-sm transition-all duration-300 ${
+                        isPeak
+                          ? "bg-[#F191AC] shadow-sm shadow-[#F191AC]/40"
+                          : "bg-[#3A252D] group-hover:bg-[#C65C7F]"
+                      }`}
+                      style={{ height: `${heightPct}%` }}
+                      title={`${point.label}: ${formatRupiahShort(point.total)}`}
+                    />
+
+                    <span className="font-mono text-[11px] font-medium text-[#3A252D]/60">
+                      {point.label}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           )}
+        </div>
 
-          {/* STAT CARDS */}
-          <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {/* AKTIVITAS TERBARU */}
+        <div className={`${adminClasses.card} p-6`}>
+          <div className="mb-4 border-b border-[#3A252D]/8 pb-4">
+            <h2 className="font-display text-base font-semibold tracking-[-0.02em] text-[#3A252D]">
+              Aktivitas Terbaru
+            </h2>
+            <p className="mt-0.5 text-xs text-[#3A252D]/55">
+              Log peristiwa operasional terkini
+            </p>
+          </div>
 
-            {loading || !stats ? (
-              <>
-                <StatSkeleton />
-                <StatSkeleton />
-                <StatSkeleton />
-                <StatSkeleton />
-              </>
+          <div className="flex flex-col">
+            {loading ? (
+              <div className="space-y-3 py-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <div key={i} className="h-10 animate-pulse rounded-xl bg-[#FAE6E7]/60" />
+                ))}
+              </div>
+            ) : stats && stats.aktivitas_terbaru.length > 0 ? (
+              stats.aktivitas_terbaru.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-start gap-3 border-b border-[#3A252D]/8 py-3 text-[13px] last:border-none"
+                >
+                  <span
+                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                      activityDotColor[item.type] ?? "bg-emerald-500"
+                    }`}
+                  />
+
+                  <span className="flex-1 leading-relaxed text-[#3A252D]/85">
+                    {item.message}
+                  </span>
+
+                  <span className="shrink-0 font-mono text-[11px] text-[#3A252D]/45">
+                    {formatTimeAgo(item.timestamp)}
+                  </span>
+                </div>
+              ))
             ) : (
-              <>
-                <StatCard
-                  label="Total Revenue"
-                  value={formatRupiahShort(
-                    stats.total_revenue.value
-                  )}
-                  deltaValue={
-                    stats.total_revenue.growth_percent
-                  }
-                  deltaSuffix="% dari bulan lalu"
-                />
-
-                <StatCard
-                  label="Event Aktif"
-                  value={formatNumber(
-                    stats.event_aktif.value
-                  )}
-                  deltaLabel={`${stats.event_aktif.new_this_period} event baru`}
-                  deltaValue={
-                    stats.event_aktif.new_this_period
-                  }
-                  forceUp
-                />
-
-                <StatCard
-                  label="Tiket Terjual"
-                  value={formatNumber(
-                    stats.tiket_terjual.value
-                  )}
-                  deltaValue={
-                    stats.tiket_terjual.growth_percent
-                  }
-                  deltaSuffix="%"
-                />
-
-                <StatCard
-                  label="Refund Diproses"
-                  value={formatRupiahShort(
-                    stats.refund_diproses.value
-                  )}
-                  deltaValue={
-                    stats.refund_diproses.growth_percent
-                  }
-                  deltaSuffix="%"
-                  invertColor
-                />
-              </>
+              <div className="py-12 text-center text-sm text-[#3A252D]/55">
+                Belum ada aktivitas terbaru
+              </div>
             )}
-
           </div>
-
-          {/* BOTTOM ROW */}
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.6fr_1fr]">
-
-            {/* GRAFIK */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-6">
-
-              <div className="mb-5 flex items-center justify-between">
-
-                <span className="font-display text-[15.5px] font-semibold">
-                  Grafik Penjualan
-                </span>
-
-                <span className="font-mono text-[11px] text-zinc-500">
-                  7 hari terakhir
-                </span>
-
-              </div>
-
-              {grafik.length === 0 ? (
-
-                <div className="py-8 text-center text-[13px] text-zinc-500">
-                  {loading
-                    ? "Memuat grafik..."
-                    : "Belum ada data penjualan"}
-                </div>
-
-              ) : (
-
-                <div className="flex h-48 items-end justify-between gap-3">
-
-                  {grafik.map((point) => {
-
-                    const isPeak =
-                      point.total === maxTotal &&
-                      maxTotal > 0;
-
-                    const heightPct = Math.max(
-                      6,
-                      (point.total / maxTotal) * 100
-                    );
-
-                    return (
-                      <div
-                        key={point.date}
-                        className="flex h-full flex-1 flex-col items-center justify-end gap-2.5"
-                      >
-
-                        <div
-                          className={`w-full max-w-[42px] rounded-t-lg rounded-b-[3px] transition-all duration-500 ${
-                            isPeak
-                              ? "bg-gradient-to-b from-amber-400 to-amber-600"
-                              : "bg-gradient-to-b from-violet-400 to-violet-700"
-                          }`}
-                          style={{
-                            height: `${heightPct}%`,
-                          }}
-                          title={formatRupiahShort(
-                            point.total
-                          )}
-                        />
-
-                        <span className="font-mono text-[11px] text-zinc-500">
-                          {point.label}
-                        </span>
-
-                      </div>
-                    );
-                  })}
-
-                </div>
-              )}
-
-            </div>
-
-            {/* AKTIVITAS */}
-            <div className="rounded-2xl border border-zinc-800 bg-zinc-950/60 p-6">
-
-              <div className="mb-5">
-                <span className="font-display text-[15.5px] font-semibold">
-                  Aktivitas Terbaru
-                </span>
-              </div>
-
-              <div className="flex flex-col">
-
-                {loading ? (
-
-                  <div className="py-8 text-center text-[13px] text-zinc-500">
-                    Memuat aktivitas...
-                  </div>
-
-                ) : stats &&
-                  stats.aktivitas_terbaru.length > 0 ? (
-
-                  stats.aktivitas_terbaru.map(
-                    (item, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center gap-2.5 border-b border-zinc-900 py-2.5 text-[13px] last:border-none"
-                      >
-
-                        <span
-                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                            activityDotColor[item.type] ??
-                            "bg-emerald-400"
-                          }`}
-                        />
-
-                        <span className="flex-1 text-zinc-300">
-                          {item.message}
-                        </span>
-
-                        <span className="shrink-0 font-mono text-[11px] text-zinc-500">
-                          {formatTimeAgo(
-                            item.timestamp
-                          )}
-                        </span>
-
-                      </div>
-                    )
-                  )
-
-                ) : (
-
-                  <div className="py-8 text-center text-[13px] text-zinc-500">
-                    Belum ada aktivitas
-                  </div>
-
-                )}
-
-              </div>
-            </div>
-
-          </div>
-        </main>
-    </div>
+        </div>
+      </section>
+    </main>
   );
 }

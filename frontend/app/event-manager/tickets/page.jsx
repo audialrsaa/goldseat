@@ -1,28 +1,23 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import {
-  ChevronDown,
-  Plus,
-  Pencil,
-  Trash2,
-  X,
-  Loader2,
-} from "lucide-react";
+import { ChevronDown, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { getToken } from "@/lib/api";
 import SeatMap from "@/components/event-manager/SeatMap";
-
-// ============================================================
-// KONFIGURASI API
-// ============================================================
+import {
+  AdminAlert,
+  AdminModal,
+  AdminPageHeader,
+  AdminToggle,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000/api";
 
 async function apiFetch(path, options = {}) {
   const token = getToken();
-
   const res = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers: {
@@ -40,16 +35,11 @@ async function apiFetch(path, options = {}) {
   }
 
   if (!res.ok) {
-    const message = payload?.message || "Terjadi kesalahan pada server";
-    throw new Error(message);
+    throw new Error(payload?.message || "Terjadi kesalahan pada server");
   }
 
   return payload;
 }
-
-// ============================================================
-// HELPERS
-// ============================================================
 
 function formatRupiah(value) {
   const num = Number(value) || 0;
@@ -80,59 +70,30 @@ function formatMaxQty(value) {
   return `${value}/user`;
 }
 
-// ============================================================
-// TOGGLE SWITCH
-// ============================================================
-
-function ToggleSwitch({ checked, onChange, disabled }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-[#0b0e14] focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed ${
-        checked ? "bg-emerald-500" : "bg-zinc-700"
-      }`}
-    >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ease-in-out ${
-          checked ? "translate-x-6" : "translate-x-1"
-        }`}
-      />
-    </button>
-  );
-}
-
-// ============================================================
-// EVENT DROPDOWN (custom, dark theme)
-// ============================================================
-
 function EventDropdown({ events, value, onChange, loading }) {
   const [open, setOpen] = useState(false);
   const selected = events.find((ev) => String(ev.id) === String(value));
 
   return (
-    <div className="relative">
+    <div className="relative w-full sm:w-auto">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         disabled={loading || events.length === 0}
-        className="flex items-center justify-between gap-3 min-w-[280px] rounded-lg bg-[#12151c] border border-zinc-800 px-4 py-2.5 text-sm text-white disabled:opacity-50"
+        className="flex h-10 w-full min-w-[260px] items-center justify-between gap-3 rounded-xl border border-[#3A252D]/15 bg-white px-3.5 text-sm font-medium text-[#3A252D] transition hover:border-[#C65C7F]/50 disabled:opacity-50 sm:w-auto"
       >
         <span className="truncate">
           {loading
             ? "Memuat event..."
             : selected?.title || selected?.name || "Pilih event"}
         </span>
-        <ChevronDown className="w-4 h-4 text-zinc-500 shrink-0" />
+        <ChevronDown className="h-4 w-4 shrink-0 text-[#3A252D]/50" />
       </button>
 
       {open && (
         <>
           <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
-          <div className="absolute z-20 mt-1.5 w-full max-h-64 overflow-y-auto rounded-lg border border-zinc-800 bg-[#12151c] shadow-2xl">
+          <div className="absolute z-20 mt-1.5 max-h-64 w-full overflow-y-auto rounded-xl border border-[#3A252D]/12 bg-white py-1 shadow-xl shadow-[#3A252D]/10">
             {events.map((ev) => (
               <button
                 key={ev.id}
@@ -141,17 +102,17 @@ function EventDropdown({ events, value, onChange, loading }) {
                   onChange(ev.id);
                   setOpen(false);
                 }}
-                className={`w-full text-left px-4 py-2.5 text-sm transition-colors ${
+                className={`w-full px-3.5 py-2 text-left text-sm transition ${
                   String(ev.id) === String(value)
-                    ? "bg-amber-500/10 text-amber-400"
-                    : "text-zinc-300 hover:bg-white/[0.04]"
+                    ? "bg-[#FAE6E7] font-semibold text-[#9B4963]"
+                    : "text-[#3A252D] hover:bg-[#F7EEED]"
                 }`}
               >
                 {ev.title || ev.name}
               </button>
             ))}
             {events.length === 0 && (
-              <div className="px-4 py-3 text-sm text-zinc-500">
+              <div className="px-3.5 py-3 text-sm text-[#3A252D]/55">
                 Belum ada event
               </div>
             )}
@@ -161,10 +122,6 @@ function EventDropdown({ events, value, onChange, loading }) {
     </div>
   );
 }
-
-// ============================================================
-// MODAL TAMBAH / EDIT KATEGORI TIKET
-// ============================================================
 
 const EMPTY_CATEGORY_FORM = {
   name: "",
@@ -176,10 +133,16 @@ const EMPTY_CATEGORY_FORM = {
   max_qty_per_user: "",
 };
 
-function CategoryModal({ open, onClose, onSubmit, initialData, saving, eventLabel }) {
+function CategoryModal({
+  open,
+  onClose,
+  onSubmit,
+  initialData,
+  saving,
+  eventLabel,
+}) {
   const [form, setForm] = useState(EMPTY_CATEGORY_FORM);
   const [error, setError] = useState("");
-
   const isEdit = Boolean(initialData);
 
   useEffect(() => {
@@ -211,7 +174,6 @@ function CategoryModal({ open, onClose, onSubmit, initialData, saving, eventLabe
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-
     if (!form.name.trim()) {
       setError("Nama kategori wajib diisi");
       return;
@@ -226,7 +188,6 @@ function CategoryModal({ open, onClose, onSubmit, initialData, saving, eventLabe
     }
 
     setError("");
-
     const payload = {
       name: form.name.trim(),
       price: Number(form.price),
@@ -246,176 +207,145 @@ function CategoryModal({ open, onClose, onSubmit, initialData, saving, eventLabe
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-[#12151c] p-6 shadow-2xl">
-        <div className="flex items-center justify-between mb-1">
-          <h2 className="text-lg font-semibold text-white">
-            {isEdit ? "Edit Kategori Tiket" : "Tambah Kategori Tiket"}
-          </h2>
+    <AdminModal
+      open={open}
+      onClose={onClose}
+      disabled={saving}
+      maxWidth="max-w-lg"
+      title={isEdit ? "Edit Kategori Tiket" : "Tambah Kategori Tiket"}
+      subtitle={eventLabel ? `Untuk event: ${eventLabel}` : undefined}
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="text-zinc-400 hover:text-white transition-colors disabled:opacity-50"
+            className={adminClasses.btnSecondary}
           >
-            <X className="w-5 h-5" />
+            Batal
           </button>
+          <button
+            type="submit"
+            form="ticket-category-form"
+            disabled={saving}
+            className={adminClasses.btnPrimary}
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {isEdit ? "Simpan Perubahan" : "Tambah Kategori"}
+          </button>
+        </>
+      }
+    >
+      <form id="ticket-category-form" onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className={adminClasses.label}>Nama Kategori</label>
+          <input
+            type="text"
+            value={form.name}
+            onChange={handleChange("name")}
+            placeholder="Contoh: VIP Standing"
+            disabled={saving}
+            className={adminClasses.input}
+          />
         </div>
-        {eventLabel && (
-          <p className="text-xs text-zinc-500 mb-5">Untuk event: {eventLabel}</p>
-        )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Nama Kategori
-            </label>
-            <input
-              type="text"
-              value={form.name}
-              onChange={handleChange("name")}
-              placeholder="Contoh: VIP Standing"
-              disabled={saving}
-              className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Harga (Rp)
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={form.price}
-                onChange={handleChange("price")}
-                placeholder="2850000"
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Stok
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={form.stock}
-                onChange={handleChange("stock")}
-                placeholder="1200"
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Jadwal Jual Mulai
-              </label>
-              <input
-                type="datetime-local"
-                value={form.sale_start_at}
-                onChange={handleChange("sale_start_at")}
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50 [color-scheme:dark]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Jadwal Jual Selesai
-              </label>
-              <input
-                type="datetime-local"
-                value={form.sale_end_at}
-                onChange={handleChange("sale_end_at")}
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50 [color-scheme:dark]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Batas Beli per User{" "}
-              <span className="text-zinc-600">(opsional)</span>
-            </label>
+            <label className={adminClasses.label}>Harga (Rp)</label>
             <input
               type="number"
               min="0"
-              value={form.max_qty_per_user}
-              onChange={handleChange("max_qty_per_user")}
-              placeholder="4"
+              value={form.price}
+              onChange={handleChange("price")}
+              placeholder="2850000"
               disabled={saving}
-              className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
+              className={adminClasses.input}
             />
           </div>
-
-          <div className="flex items-center justify-between rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2.5">
-            <span className="text-sm text-zinc-300">Status Aktif</span>
-            <ToggleSwitch
-              checked={form.active}
-              onChange={(v) => setForm((prev) => ({ ...prev, active: v }))}
+          <div>
+            <label className={adminClasses.label}>Stok</label>
+            <input
+              type="number"
+              min="0"
+              value={form.stock}
+              onChange={handleChange("stock")}
+              placeholder="1200"
               disabled={saving}
+              className={adminClasses.input}
             />
           </div>
+        </div>
 
-          {error && (
-            <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-              {error}
-            </p>
-          )}
-
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={adminClasses.label}>Jadwal Jual Mulai</label>
+            <input
+              type="datetime-local"
+              value={form.sale_start_at}
+              onChange={handleChange("sale_start_at")}
               disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors disabled:opacity-50"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-sm font-semibold transition-colors disabled:opacity-60"
-            >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {isEdit ? "Simpan Perubahan" : "Tambah Kategori"}
-            </button>
+              className={adminClasses.input}
+            />
           </div>
-        </form>
-      </div>
-    </div>
+          <div>
+            <label className={adminClasses.label}>Jadwal Jual Selesai</label>
+            <input
+              type="datetime-local"
+              value={form.sale_end_at}
+              onChange={handleChange("sale_end_at")}
+              disabled={saving}
+              className={adminClasses.input}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className={adminClasses.label}>
+            Batas Beli per User{" "}
+            <span className="font-normal lowercase text-[#3A252D]/45">(opsional)</span>
+          </label>
+          <input
+            type="number"
+            min="0"
+            value={form.max_qty_per_user}
+            onChange={handleChange("max_qty_per_user")}
+            placeholder="4"
+            disabled={saving}
+            className={adminClasses.input}
+          />
+        </div>
+
+        <div className="flex items-center justify-between rounded-xl border border-[#3A252D]/15 bg-[#FDF7F7] px-3.5 py-2.5">
+          <span className="text-sm font-medium text-[#3A252D]">Status Aktif</span>
+          <AdminToggle
+            checked={form.active}
+            onChange={(v) => setForm((prev) => ({ ...prev, active: v }))}
+            disabled={saving}
+            label="Status Aktif"
+          />
+        </div>
+
+        {error && <AdminAlert type="error">{error}</AdminAlert>}
+      </form>
+    </AdminModal>
   );
 }
 
-// ============================================================
-// MODAL KONFIRMASI HAPUS
-// ============================================================
-
 function DeleteConfirmModal({ open, category, onCancel, onConfirm, deleting }) {
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-[#12151c] p-6 shadow-2xl">
-        <h2 className="text-lg font-semibold text-white mb-2">
-          Hapus Kategori Tiket?
-        </h2>
-        <p className="text-sm text-zinc-400 mb-5">
-          Kategori <span className="text-white font-medium">{category?.name}</span>{" "}
-          beserta seluruh kursi di dalamnya akan dihapus. Tindakan ini tidak
-          dapat dibatalkan.
-        </p>
-        <div className="flex items-center justify-end gap-3">
+    <AdminModal
+      open={open}
+      onClose={onCancel}
+      disabled={deleting}
+      maxWidth="max-w-sm"
+      title="Hapus Kategori Tiket?"
+      footer={
+        <>
           <button
             type="button"
             onClick={onCancel}
             disabled={deleting}
-            className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors disabled:opacity-50"
+            className={adminClasses.btnSecondary}
           >
             Batal
           </button>
@@ -423,36 +353,35 @@ function DeleteConfirmModal({ open, category, onCancel, onConfirm, deleting }) {
             type="button"
             onClick={onConfirm}
             disabled={deleting}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-500 hover:bg-red-400 text-white text-sm font-semibold transition-colors disabled:opacity-60"
+            className={adminClasses.btnDestructive}
           >
-            {deleting && <Loader2 className="w-4 h-4 animate-spin" />}
+            {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
             Hapus
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      <p className="text-sm leading-relaxed text-[#3A252D]/75">
+        Kategori{" "}
+        <span className="font-semibold text-[#3A252D]">{category?.name}</span>{" "}
+        beserta seluruh kursi di dalamnya akan dihapus. Tindakan ini tidak dapat
+        dibatalkan.
+      </p>
+    </AdminModal>
   );
 }
 
-// ============================================================
-// SKELETON ROW
-// ============================================================
-
 function SkeletonRow() {
   return (
-    <tr className="border-b border-zinc-800/60">
-      {Array.from({ length: 7 }).map((_, i) => (
-        <td key={i} className="py-4 px-6">
-          <div className="h-4 w-20 rounded bg-zinc-800 animate-pulse" />
+    <tr className={adminClasses.tableRow}>
+      {Array.from({ length: 8 }).map((_, i) => (
+        <td key={i} className="px-5 py-4">
+          <div className="h-4 w-20 animate-pulse rounded bg-[#FAE6E7]" />
         </td>
       ))}
     </tr>
   );
 }
-
-// ============================================================
-// HALAMAN UTAMA
-// ============================================================
 
 export default function TiketKursiPage() {
   const [events, setEvents] = useState([]);
@@ -473,17 +402,15 @@ export default function TiketKursiPage() {
 
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-
   const [togglingId, setTogglingId] = useState(null);
 
-  const selectedEvent = events.find((ev) => String(ev.id) === String(selectedEventId));
+  const selectedEvent = events.find(
+    (ev) => String(ev.id) === String(selectedEventId)
+  );
   const selectedCategory = categories.find(
     (c) => String(c.id) === String(selectedCategoryId)
   );
 
-  // --------------------------------------------------------
-  // LOAD EVENTS
-  // --------------------------------------------------------
   useEffect(() => {
     (async () => {
       setEventsLoading(true);
@@ -500,9 +427,6 @@ export default function TiketKursiPage() {
     })();
   }, []);
 
-  // --------------------------------------------------------
-  // LOAD TICKET CATEGORIES PER EVENT
-  // --------------------------------------------------------
   const fetchCategories = useCallback(async (eventId) => {
     if (!eventId) return;
     setCategoriesLoading(true);
@@ -527,17 +451,12 @@ export default function TiketKursiPage() {
     if (selectedEventId) {
       fetchCategories(selectedEventId);
     } else if (!eventsLoading) {
-      // Tidak ada event terpilih (mis. daftar event kosong) —
-      // hentikan skeleton alih-alih loading selamanya.
       setCategoriesLoading(false);
       setCategories([]);
       setSelectedCategoryId(null);
     }
   }, [selectedEventId, eventsLoading, fetchCategories]);
 
-  // --------------------------------------------------------
-  // LOAD SEATS PER CATEGORY
-  // --------------------------------------------------------
   useEffect(() => {
     if (!selectedCategoryId) {
       setSeats([]);
@@ -551,7 +470,7 @@ export default function TiketKursiPage() {
           { method: "GET" }
         );
         setSeats(Array.isArray(res?.data) ? res.data : []);
-      } catch (err) {
+      } catch {
         setSeats([]);
       } finally {
         setSeatsLoading(false);
@@ -559,9 +478,6 @@ export default function TiketKursiPage() {
     })();
   }, [selectedCategoryId]);
 
-  // --------------------------------------------------------
-  // ADD / EDIT
-  // --------------------------------------------------------
   const openAddModal = () => {
     setEditingCategory(null);
     setModalOpen(true);
@@ -603,9 +519,6 @@ export default function TiketKursiPage() {
     }
   };
 
-  // --------------------------------------------------------
-  // TOGGLE ACTIVE
-  // --------------------------------------------------------
   const handleToggleActive = async (category, nextValue) => {
     setTogglingId(category.id);
     const prev = categories;
@@ -625,9 +538,6 @@ export default function TiketKursiPage() {
     }
   };
 
-  // --------------------------------------------------------
-  // DELETE
-  // --------------------------------------------------------
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -647,176 +557,156 @@ export default function TiketKursiPage() {
   };
 
   return (
-    <div className="bg-[#0b0e14] text-white">
-      <div className="flex-1 flex flex-col">
-        {/* HEADER */}
-        <div className="flex justify-end border-b border-zinc-800/80 px-4 py-4 sm:px-8 sm:py-5">
-          <div className="relative w-full max-w-md">
-            <input
-              type="text"
-              placeholder="Cari event, order, atau user..."
-              className="w-full rounded-lg bg-[#12151c] border border-zinc-800 px-4 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-            />
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Ticketing & Seating"
+        title="Tiket & Kursi"
+        description="Pengaturan kategori tiket, kuota penjualan, dan pratinjau denah kursi per event."
+        actions={
+          <button
+            type="button"
+            onClick={openAddModal}
+            disabled={!selectedEventId}
+            className={adminClasses.btnPrimary}
+          >
+            <Plus className="h-4 w-4" />
+            <span>Tambah Kategori Tiket</span>
+          </button>
+        }
+      />
+
+      {errorMsg && <AdminAlert type="error">{errorMsg}</AdminAlert>}
+
+      <section className={`${adminClasses.card} p-4`}>
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#3A252D]/55">
+              Event Terpilih
+            </span>
+            <div className="mt-1.5">
+              <EventDropdown
+                events={events}
+                value={selectedEventId}
+                onChange={setSelectedEventId}
+                loading={eventsLoading}
+              />
+            </div>
           </div>
+          <p className="text-xs text-[#3A252D]/55">
+            Klik salah satu baris kategori di bawah untuk melihat denah kursinya.
+          </p>
         </div>
+      </section>
 
-        {/* CONTENT */}
-        <main className="flex-1 px-8 py-7">
-          <div className="flex items-start justify-between mb-6">
-            <div>
-              <h2 className="text-2xl font-bold text-white">Tiket & Kursi</h2>
-              <p className="text-sm text-zinc-500 mt-1">
-                Pengaturan kategori tiket dan denah kursi per event
-              </p>
-            </div>
-          </div>
+      {/* TABLE KATEGORI TIKET */}
+      <section className={`${adminClasses.card} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead>
+              <tr className={adminClasses.tableHeaderRow}>
+                <th className="px-5 py-3.5">Kategori</th>
+                <th className="px-5 py-3.5">Harga</th>
+                <th className="px-5 py-3.5">Stok</th>
+                <th className="px-5 py-3.5">Terjual</th>
+                <th className="px-5 py-3.5">Jadwal Jual</th>
+                <th className="px-5 py-3.5">Batas Beli</th>
+                <th className="px-5 py-3.5">Aktif</th>
+                <th className="px-5 py-3.5">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categoriesLoading && (
+                <>
+                  <SkeletonRow />
+                  <SkeletonRow />
+                  <SkeletonRow />
+                </>
+              )}
 
-          {errorMsg && (
-            <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-              {errorMsg}
-            </div>
-          )}
+              {!categoriesLoading && categories.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-sm text-[#3A252D]/55">
+                    Belum ada kategori tiket untuk event ini.
+                  </td>
+                </tr>
+              )}
 
-          <div className="flex items-center justify-between gap-4 mb-6">
-            <EventDropdown
-              events={events}
-              value={selectedEventId}
-              onChange={setSelectedEventId}
-              loading={eventsLoading}
-            />
-
-            <button
-              type="button"
-              onClick={openAddModal}
-              disabled={!selectedEventId}
-              className="inline-flex items-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-sm font-semibold px-4 py-2.5 transition-colors disabled:opacity-50"
-            >
-              <Plus className="w-4 h-4" />
-              Tambah Kategori Tiket
-            </button>
-          </div>
-
-          {/* TABLE KATEGORI TIKET */}
-          <div className="rounded-2xl border border-zinc-800/80 bg-[#12151c] overflow-hidden mb-8">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left min-w-[900px]">
-                <thead>
-                  <tr className="border-b border-zinc-800/80">
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      KATEGORI
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      HARGA
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      STOK
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      TERJUAL
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      JADWAL JUAL
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      BATAS BELI
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      AKTIF
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      AKSI
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categoriesLoading && (
-                    <>
-                      <SkeletonRow />
-                      <SkeletonRow />
-                      <SkeletonRow />
-                    </>
-                  )}
-
-                  {!categoriesLoading && categories.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="py-10 text-center text-sm text-zinc-500">
-                        Belum ada kategori tiket untuk event ini.
+              {!categoriesLoading &&
+                categories.map((category) => {
+                  const isSelected =
+                    String(category.id) === String(selectedCategoryId);
+                  return (
+                    <tr
+                      key={category.id}
+                      onClick={() => setSelectedCategoryId(category.id)}
+                      className={`cursor-pointer border-b border-[#3A252D]/8 transition-colors last:border-b-0 ${
+                        isSelected
+                          ? "bg-[#FAE6E7]/65"
+                          : "hover:bg-[#FAE6E7]/25"
+                      }`}
+                    >
+                      <td className="px-5 py-4 font-semibold text-[#3A252D]">
+                        {category.name}
+                      </td>
+                      <td className="px-5 py-4 font-mono text-[#3A252D] tabular-nums">
+                        {formatRupiah(category.price)}
+                      </td>
+                      <td className="px-5 py-4 font-mono text-[#3A252D]/80 tabular-nums">
+                        {formatNumber(category.stock)}
+                      </td>
+                      <td className="px-5 py-4 font-mono text-[#3A252D]/80 tabular-nums">
+                        {formatNumber(category.sold)}
+                      </td>
+                      <td className="px-5 py-4 font-mono text-xs text-[#3A252D]/65">
+                        {formatSalePeriod(
+                          category.sale_start_at,
+                          category.sale_end_at
+                        )}
+                      </td>
+                      <td className="px-5 py-4 font-mono text-xs text-[#3A252D]/65">
+                        {formatMaxQty(category.max_qty_per_user)}
+                      </td>
+                      <td className="px-5 py-4" onClick={(e) => e.stopPropagation()}>
+                        <AdminToggle
+                          checked={category.active}
+                          disabled={togglingId === category.id}
+                          onChange={(next) => handleToggleActive(category, next)}
+                          label={`Aktifkan ${category.name}`}
+                        />
+                      </td>
+                      <td className="px-5 py-4" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(category)}
+                            className={adminClasses.btnIcon}
+                            title="Edit kategori"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(category)}
+                            className={adminClasses.btnIconDanger}
+                            title="Hapus kategori"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
-                  )}
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-                  {!categoriesLoading &&
-                    categories.map((category) => (
-                      <tr
-                        key={category.id}
-                        onClick={() => setSelectedCategoryId(category.id)}
-                        className={`border-b border-zinc-800/60 last:border-b-0 cursor-pointer transition-colors ${
-                          String(category.id) === String(selectedCategoryId)
-                            ? "bg-amber-500/[0.06]"
-                            : "hover:bg-white/[0.02]"
-                        }`}
-                      >
-                        <td className="py-4 px-6 text-sm font-medium text-white">
-                          {category.name}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-300">
-                          {formatRupiah(category.price)}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-300">
-                          {formatNumber(category.stock)}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-300">
-                          {formatNumber(category.sold)}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-400">
-                          {formatSalePeriod(category.sale_start_at, category.sale_end_at)}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-400">
-                          {formatMaxQty(category.max_qty_per_user)}
-                        </td>
-                        <td className="py-4 px-6" onClick={(e) => e.stopPropagation()}>
-                          <ToggleSwitch
-                            checked={category.active}
-                            disabled={togglingId === category.id}
-                            onChange={(next) => handleToggleActive(category, next)}
-                          />
-                        </td>
-                        <td className="py-4 px-6" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(category)}
-                              className="flex items-center justify-center w-8 h-8 rounded-lg bg-zinc-800/80 text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors"
-                              title="Edit kategori"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(category)}
-                              className="flex items-center justify-center w-8 h-8 rounded-lg bg-zinc-800/80 text-zinc-300 hover:bg-red-500/20 hover:text-red-400 transition-colors"
-                              title="Hapus kategori"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* DENAH KURSI */}
-          <SeatMap
-            areaName={selectedCategory?.name}
-            seats={seats}
-            loading={seatsLoading}
-            theme="dark"
-          />
-        </main>
-      </div>
+      <SeatMap
+        areaName={selectedCategory?.name}
+        seats={seats}
+        loading={seatsLoading}
+      />
 
       <CategoryModal
         open={modalOpen}
@@ -834,6 +724,6 @@ export default function TiketKursiPage() {
         onConfirm={handleDelete}
         deleting={deleting}
       />
-    </div>
+    </main>
   );
 }

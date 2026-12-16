@@ -48,48 +48,48 @@ const TYPE_ICONS = {
 };
 
 const THEMES = {
-  dark: {
-    title: "font-display text-2xl font-bold tracking-tight text-white",
-    subtitle: "mt-1 text-sm text-zinc-400",
+  admin: {
+    title: "font-display text-2xl sm:text-[28px] font-semibold tracking-[-0.04em] text-[#3A252D]",
+    subtitle: "mt-1.5 text-sm text-[#3A252D]/60",
     refreshBtn:
-      "border border-zinc-800 bg-zinc-950/80 text-zinc-300 hover:bg-zinc-900 hover:text-white",
+      "border border-[#3A252D]/15 bg-white text-[#3A252D] hover:bg-[#FAE6E7]/60",
     primaryBtn:
-      "bg-[#F191AC] text-[#24151B] hover:bg-[#F6A6BB]",
-    filterBar: "border border-zinc-800 bg-zinc-950/60",
-    tabActive: "bg-[#F191AC]/20 text-[#F6A6BB] border border-[#F191AC]/35",
+      "bg-[#3A252D] text-[#F7EEED] hover:bg-[#50343F]",
+    filterBar: "border border-[#3A252D]/10 bg-white shadow-[0_1px_3px_rgba(58,37,45,0.04)]",
+    tabActive: "bg-[#3A252D] text-[#F7EEED] border border-[#3A252D]",
     tabInactive:
-      "border border-transparent text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200",
+      "border border-transparent text-[#3A252D]/65 hover:bg-[#FAE6E7]/60 hover:text-[#3A252D]",
     select:
-      "border border-zinc-800 bg-[#0a0a0e] text-zinc-200 focus:border-[#F191AC]/50",
-    errorBox: "border border-rose-500/30 bg-rose-500/10 text-rose-300",
-    errorBtn: "border border-rose-500/30 hover:bg-rose-500/20",
-    skelCard: "border border-zinc-800 bg-zinc-950/60",
-    skelIcon: "bg-zinc-800",
-    skelLine: "bg-zinc-800",
-    skelLineSoft: "bg-zinc-800/70",
-    skelLineFaint: "bg-zinc-800/50",
-    emptyBox: "border border-zinc-800 bg-zinc-950/50",
-    emptyIcon: "border border-zinc-800 bg-zinc-900 text-zinc-500",
-    emptyTitle: "text-zinc-200",
-    emptyDesc: "text-zinc-500",
+      "border border-[#3A252D]/15 bg-white text-[#3A252D] focus:border-[#C65C7F]",
+    errorBox: "border border-rose-200 bg-rose-50 text-rose-800",
+    errorBtn: "border border-rose-200 bg-white text-rose-700 hover:bg-rose-100",
+    skelCard: "border border-[#3A252D]/10 bg-white",
+    skelIcon: "bg-[#FAE6E7]",
+    skelLine: "bg-[#FAE6E7]",
+    skelLineSoft: "bg-[#FAE6E7]/70",
+    skelLineFaint: "bg-[#FAE6E7]/50",
+    emptyBox: "border border-dashed border-[#3A252D]/15 bg-white",
+    emptyIcon: "border border-[#F191AC]/40 bg-[#FAE6E7] text-[#C65C7F]",
+    emptyTitle: "text-[#3A252D]",
+    emptyDesc: "text-[#3A252D]/60",
     itemRead:
-      "border-zinc-800 bg-zinc-950/50 hover:border-zinc-700 hover:bg-zinc-900/50",
+      "border-[#3A252D]/10 bg-white hover:border-[#3A252D]/20 hover:bg-[#FDF7F7]",
     itemUnread:
-      "border-[#F191AC]/35 bg-[#F191AC]/[0.06] hover:border-[#F191AC]/55 hover:bg-[#F191AC]/[0.1]",
-    titleRead: "font-medium text-zinc-200",
-    titleUnread: "font-semibold text-white",
-    statusRead: "bg-zinc-800 text-zinc-400",
-    statusUnread: "bg-[#F191AC]/20 text-[#F6A6BB]",
-    message: "text-zinc-300",
-    meta: "text-zinc-500",
-    metaMono: "text-zinc-400",
+      "border-[#F191AC]/60 bg-[#FAE6E7]/45 hover:border-[#C65C7F]/60 hover:bg-[#FAE6E7]/70",
+    titleRead: "font-medium text-[#3A252D]/80",
+    titleUnread: "font-semibold text-[#3A252D]",
+    statusRead: "bg-[#F7EEED] text-[#3A252D]/60",
+    statusUnread: "bg-[#3A252D] text-[#F7EEED]",
+    message: "text-[#3A252D]/75",
+    meta: "text-[#3A252D]/55",
+    metaMono: "text-[#9B4963]",
     markBtn:
-      "border border-[#F191AC]/35 bg-[#F191AC]/10 text-[#F6A6BB] hover:bg-[#F191AC]/20",
+      "border border-[#F191AC]/50 bg-white text-[#9B4963] hover:bg-[#FAE6E7]",
     deleteBtn:
-      "border border-zinc-800 text-zinc-400 hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-400",
-    pagerBox: "border border-zinc-800 bg-zinc-950/60 text-zinc-400",
+      "border border-[#3A252D]/12 bg-white text-[#3A252D]/55 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700",
+    pagerBox: "border border-[#3A252D]/10 bg-white text-[#3A252D]/65",
     pagerBtn:
-      "border border-zinc-800 text-zinc-300 hover:bg-zinc-900",
+      "border border-[#3A252D]/12 bg-white text-[#3A252D] hover:bg-[#FAE6E7]/60",
   },
   light: {
     title: "text-xl font-bold text-[#1F1A1C]",
@@ -133,16 +133,25 @@ const THEMES = {
   },
 };
 
-// Portal user: ikon & chip tipe dibuat monokrom pink agar tidak bergantung warna badgeClass (didesain untuk dark).
+// Portal user: ikon & chip tipe dibuat monokrom pink agar tidak bergantung warna badgeClass.
 const LIGHT_ICON_CLASS = "border-[#F4BBC9]/50 bg-[#FDF0F4] text-[#C2607A]";
 const LIGHT_CHIP_CLASS = "border-[#EFEAEB] bg-[#FAFAFA] text-[#8C8388]";
+
+const ADMIN_TYPE_BADGES = {
+  new_event: "border-[#F191AC]/45 bg-[#FAE6E7] text-[#9B4963]",
+  payment_success: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  ticket_issued: "border-[#3A252D]/15 bg-[#F7EEED] text-[#3A252D]",
+  event_reminder: "border-amber-200 bg-amber-50 text-amber-800",
+  event_cancelled: "border-rose-200 bg-rose-50 text-rose-800",
+  event_updated: "border-sky-200 bg-sky-50 text-sky-800",
+};
 
 export default function NotificationsPageContent() {
   const { user } = useAuth();
   const router = useRouter();
 
   const isLight = user?.role === "user";
-  const t = THEMES[isLight ? "light" : "dark"];
+  const t = THEMES[isLight ? "light" : "admin"];
   const Heading = isLight ? "h2" : "h1";
 
   const [activeTab, setActiveTab] = useState("all");
@@ -444,8 +453,10 @@ export default function NotificationsPageContent() {
               NOTIFICATION_TYPE_META[item.type] ||
               NOTIFICATION_TYPE_META.event_updated;
             const Icon = TYPE_ICONS[item.type] || Bell;
-            const iconClass = isLight ? LIGHT_ICON_CLASS : meta.badgeClass;
-            const chipClass = isLight ? LIGHT_CHIP_CLASS : meta.badgeClass;
+            const adminBadge =
+              ADMIN_TYPE_BADGES[item.type] || ADMIN_TYPE_BADGES.event_updated;
+            const iconClass = isLight ? LIGHT_ICON_CLASS : adminBadge;
+            const chipClass = isLight ? LIGHT_CHIP_CLASS : adminBadge;
 
             return (
               <div

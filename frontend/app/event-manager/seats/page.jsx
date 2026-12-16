@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -6,16 +5,22 @@ import {
   Armchair,
   CalendarDays,
   ChevronDown,
-  LoaderCircle,
-  RefreshCw,
-  Ticket,
-  WandSparkles,
-  Search,
   LayoutGrid,
   ListChecks,
+  LoaderCircle,
+  RefreshCw,
+  Search,
+  Ticket,
+  WandSparkles,
 } from "lucide-react";
-import SeatMap from "@/components/event-manager/SeatMap";
 
+import SeatMap from "@/components/event-manager/SeatMap";
+import {
+  AdminAlert,
+  AdminPageHeader,
+  AdminStatCard,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"
@@ -32,31 +37,28 @@ const CATEGORY_PREFIXES = {
 const STATUS_CONFIG = {
   available: {
     label: "Tersedia",
-    color: "bg-emerald-100 border-emerald-300 text-emerald-700",
+    color: "border-emerald-200 bg-emerald-50 text-emerald-800",
   },
   locked: {
     label: "Terkunci",
-    color: "bg-amber-100 border-amber-300 text-amber-700",
+    color: "border-amber-200 bg-amber-50 text-amber-800",
   },
   booked: {
     label: "Terjual",
-    color: "bg-red-100 border-red-300 text-red-700",
+    color: "border-rose-200 bg-rose-50 text-rose-800",
   },
 };
 
 async function handleResponse(res) {
   let data = {};
-
   try {
     data = await res.json();
   } catch {
     // Response kosong atau bukan JSON.
   }
-
   if (!res.ok) {
     throw new Error(data.message || "Terjadi kesalahan pada server.");
   }
-
   return data;
 }
 
@@ -78,7 +80,6 @@ function formatRupiah(value) {
 
 function getCategoryPrefix(name) {
   const normalized = String(name || "").trim();
-
   return (
     CATEGORY_PREFIXES[normalized] ||
     normalized.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 8) ||
@@ -90,11 +91,7 @@ function generateSeatCodes(categoryName, stock, existingSeats = []) {
   const prefix = getCategoryPrefix(categoryName);
   const capacity = Math.max(0, Math.floor(Number(stock) || 0));
   const remaining = Math.max(capacity - existingSeats.length, 0);
-
-  const existingCodes = new Set(
-    existingSeats.map((seat) => seat.seat_code)
-  );
-
+  const existingCodes = new Set(existingSeats.map((seat) => seat.seat_code));
   const codes = [];
 
   for (
@@ -103,24 +100,22 @@ function generateSeatCodes(categoryName, stock, existingSeats = []) {
     number++
   ) {
     const code = `${prefix}-A${String(number).padStart(3, "0")}`;
-
     if (!existingCodes.has(code)) {
       codes.push(code);
     }
   }
-
   return codes;
 }
 
 function SeatStatusBadge({ status }) {
   const config = STATUS_CONFIG[status] || {
     label: status || "Unknown",
-    color: "bg-slate-100 border-slate-300 text-slate-600",
+    color: "border-[#3A252D]/15 bg-[#F7EEED] text-[#3A252D]/70",
   };
 
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${config.color}`}
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${config.color}`}
     >
       {config.label}
     </span>
@@ -141,8 +136,7 @@ export default function SeatManagementPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [generatingId, setGeneratingId] = useState(null);
   const [generatingAll, setGeneratingAll] = useState(false);
-  const generationInProgress =
-    generatingId !== null || generatingAll;
+  const generationInProgress = generatingId !== null || generatingAll;
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
@@ -152,11 +146,9 @@ export default function SeatManagementPage() {
       typeof window !== "undefined"
         ? localStorage.getItem("smencore_token")
         : null;
-
     if (!token) {
       throw new Error("Sesi login tidak ditemukan. Silakan login kembali.");
     }
-
     return {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
@@ -168,7 +160,6 @@ export default function SeatManagementPage() {
       headers: getAuthHeaders(),
       cache: "no-store",
     });
-
     const response = await handleResponse(res);
     return extractArray(response);
   }, [getAuthHeaders]);
@@ -182,7 +173,6 @@ export default function SeatManagementPage() {
           cache: "no-store",
         }
       );
-
       const response = await handleResponse(res);
       return extractArray(response);
     },
@@ -198,7 +188,6 @@ export default function SeatManagementPage() {
           cache: "no-store",
         }
       );
-
       const response = await handleResponse(res);
       return extractArray(response);
     },
@@ -210,7 +199,6 @@ export default function SeatManagementPage() {
       const results = await Promise.all(
         categoryList.map(async (category) => {
           const seats = await fetchSeats(category.id);
-
           return {
             id: category.id,
             count: seats.length,
@@ -220,14 +208,12 @@ export default function SeatManagementPage() {
       );
 
       const counts = {};
-
       results.forEach((item) => {
         counts[item.id] = {
           count: item.count,
           seats: item.seats,
         };
       });
-
       setSeatCounts(counts);
     },
     [fetchSeats]
@@ -239,17 +225,13 @@ export default function SeatManagementPage() {
         setError("");
         setSuccess("");
 
-        if (showRefresh) {
-          setRefreshing(true);
-        } else {
-          setLoading(true);
-        }
+        if (showRefresh) setRefreshing(true);
+        else setLoading(true);
 
         const eventList = await fetchEvents();
         setEvents(eventList);
 
         const currentEventId = selectedEventId || eventList[0]?.id;
-
         if (!currentEventId) {
           setSelectedEventId("");
           setCategories([]);
@@ -259,7 +241,6 @@ export default function SeatManagementPage() {
         }
 
         setSelectedEventId(String(currentEventId));
-
         const categoryList = await fetchCategories(currentEventId);
         setCategories(categoryList);
 
@@ -267,10 +248,7 @@ export default function SeatManagementPage() {
           const stillExists = categoryList.some(
             (category) => String(category.id) === String(previous)
           );
-
-          return stillExists
-            ? previous
-            : String(categoryList[0]?.id || "");
+          return stillExists ? previous : String(categoryList[0]?.id || "");
         });
 
         await loadSeatCounts(categoryList);
@@ -308,15 +286,12 @@ export default function SeatManagementPage() {
 
   const filteredSeats = useMemo(() => {
     const keyword = searchSeat.trim().toLowerCase();
-
     const sorted = [...selectedSeats].sort((a, b) =>
       String(a.seat_code).localeCompare(String(b.seat_code), undefined, {
         numeric: true,
       })
     );
-
     if (!keyword) return sorted;
-
     return sorted.filter((seat) =>
       String(seat.seat_code || "").toLowerCase().includes(keyword)
     );
@@ -329,7 +304,6 @@ export default function SeatManagementPage() {
         else if (seat.status === "locked") summary.locked++;
         else if (seat.status === "booked") summary.booked++;
         else summary.other++;
-
         return summary;
       },
       { available: 0, locked: 0, booked: 0, other: 0 }
@@ -342,8 +316,7 @@ export default function SeatManagementPage() {
   );
 
   const totalCreated = categories.reduce(
-    (total, category) =>
-      total + Number(seatCounts[category.id]?.count || 0),
+    (total, category) => total + Number(seatCounts[category.id]?.count || 0),
     0
   );
 
@@ -362,11 +335,9 @@ export default function SeatManagementPage() {
 
     try {
       setLoading(true);
-
       const categoryList = await fetchCategories(eventId);
       setCategories(categoryList);
       setSelectedCategoryId(String(categoryList[0]?.id || ""));
-
       await loadSeatCounts(categoryList);
     } catch (err) {
       setError(err.message || "Gagal memuat kategori tiket.");
@@ -378,7 +349,6 @@ export default function SeatManagementPage() {
   function getCategorySeatPlan(category) {
     const existingSeats = seatCounts[category.id]?.seats || [];
     const stock = Math.max(0, Math.floor(Number(category.stock) || 0));
-
     return {
       seatCodes: generateSeatCodes(category.name, stock, existingSeats),
       remainingStock: Math.max(stock - existingSeats.length, 0),
@@ -426,7 +396,6 @@ export default function SeatManagementPage() {
 
   async function handleGenerateOne(category) {
     if (generationInProgress) return;
-
     const plan = getCategorySeatPlan(category);
 
     if (plan.seatCodes.length === 0) {
@@ -440,14 +409,12 @@ export default function SeatManagementPage() {
         `Kursi yang akan dibuat: ${plan.seatCodes.length}\n` +
         `Sisa stok saat ini: ${plan.remainingStock}\n\nLanjutkan?`
     );
-
     if (!confirmed) return;
 
     try {
       setError("");
       setSuccess("");
       setGeneratingId(category.id);
-
       const result = await generateCategorySeats(category, plan.seatCodes);
       setSuccess(
         `${category.name}: ${result.created} kursi berhasil dibuat. ` +
@@ -468,9 +435,7 @@ export default function SeatManagementPage() {
       category,
       ...getCategorySeatPlan(category),
     }));
-    const plansToGenerate = plans.filter(
-      (plan) => plan.seatCodes.length > 0
-    );
+    const plansToGenerate = plans.filter((plan) => plan.seatCodes.length > 0);
     const totalToCreate = plansToGenerate.reduce(
       (total, plan) => total + plan.seatCodes.length,
       0
@@ -491,7 +456,6 @@ export default function SeatManagementPage() {
         `Sisa stok saat ini: ${totalRemainingStock}\n\n` +
         "Lanjutkan generate kursi untuk kategori yang masih memiliki stok?"
     );
-
     if (!confirmed) return;
 
     try {
@@ -511,9 +475,7 @@ export default function SeatManagementPage() {
           totalCreated += result.created;
         } catch (err) {
           failures.push(
-            `${plan.category.name}: ${
-              err.message || "Gagal membuat kursi."
-            }`
+            `${plan.category.name}: ${err.message || "Gagal membuat kursi."}`
           );
         }
       }
@@ -537,541 +499,452 @@ export default function SeatManagementPage() {
   }
 
   return (
-    <div className="bg-slate-50">
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-7xl space-y-6">
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Seating Allocation"
+        title="Seat Management"
+        description="Generate kursi secara otomatis per kategori dan pantau ketersediaannya untuk setiap event."
+        actions={
+          <button
+            type="button"
+            onClick={() => loadPage(true)}
+            disabled={refreshing || loading || generationInProgress}
+            className={adminClasses.btnSecondary}
+          >
+            <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+            <span>Refresh</span>
+          </button>
+        }
+      />
 
-          {/* HEADER */}
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <p className="text-sm font-medium text-indigo-600">
-                EVENT MANAGER
-              </p>
-              <h1 className="mt-1 text-2xl font-bold text-slate-900">
-                Seat Management
-              </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Kelola kursi dan pantau ketersediaannya untuk setiap event.
-              </p>
-            </div>
+      {error && <AdminAlert type="error">{error}</AdminAlert>}
+      {success && <AdminAlert type="success">{success}</AdminAlert>}
 
-            <button
-              type="button"
-              onClick={() => loadPage(true)}
-              disabled={refreshing || loading || generationInProgress}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-100 disabled:opacity-50"
-            >
-              <RefreshCw
-                size={16}
-                className={refreshing ? "animate-spin" : ""}
-              />
-              Refresh
-            </button>
+      {/* EVENT SELECTOR */}
+      <section className={`${adminClasses.card} p-5`}>
+        <div className="mb-3 flex items-center gap-2">
+          <CalendarDays size={18} className="text-[#C65C7F]" />
+          <h2 className="font-display text-sm font-semibold text-[#3A252D]">
+            Pilih Event
+          </h2>
+        </div>
+
+        <div className="relative">
+          <select
+            value={selectedEventId}
+            onChange={(e) => handleEventChange(e.target.value)}
+            disabled={loading || events.length === 0 || generationInProgress}
+            className={`${adminClasses.select} h-11 w-full appearance-none bg-[#FDF7F7] pr-10 font-medium`}
+          >
+            <option value="">Pilih event</option>
+            {events.map((event) => (
+              <option key={event.id} value={event.id}>
+                {event.title || `Event #${event.id}`}
+              </option>
+            ))}
+          </select>
+          <ChevronDown
+            size={16}
+            className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#3A252D]/50"
+          />
+        </div>
+
+        {selectedEvent && (
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 font-mono text-xs text-[#3A252D]/60">
+            <span>Event ID: {selectedEvent.id}</span>
+            {selectedEvent.event_date && (
+              <span>
+                Tanggal:{" "}
+                {new Date(
+                  `${selectedEvent.event_date}T00:00:00`
+                ).toLocaleDateString("id-ID", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                })}
+              </span>
+            )}
+            {selectedEvent.publish_status && (
+              <span>Status: {selectedEvent.publish_status}</span>
+            )}
           </div>
+        )}
+      </section>
 
-          {/* NOTIFICATION */}
-          {error && (
-            <div
-              role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-            >
-              {error}
-            </div>
-          )}
+      {/* MAIN TABS */}
+      <div className="flex flex-wrap gap-2 border-b border-[#3A252D]/12">
+        <button
+          type="button"
+          onClick={() => setActiveTab("generate")}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+            activeTab === "generate"
+              ? "border-[#C65C7F] text-[#3A252D]"
+              : "border-transparent text-[#3A252D]/55 hover:text-[#3A252D]"
+          }`}
+        >
+          <WandSparkles size={16} className={activeTab === "generate" ? "text-[#C65C7F]" : ""} />
+          Generate Seat
+        </button>
 
-          {success && (
-            <div
-              role="status"
-              className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-            >
-              {success}
-            </div>
-          )}
+        <button
+          type="button"
+          onClick={() => setActiveTab("layout")}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
+            activeTab === "layout"
+              ? "border-[#C65C7F] text-[#3A252D]"
+              : "border-transparent text-[#3A252D]/55 hover:text-[#3A252D]"
+          }`}
+        >
+          <LayoutGrid size={16} className={activeTab === "layout" ? "text-[#C65C7F]" : ""} />
+          Seat Layout
+        </button>
+      </div>
 
-          {/* EVENT SELECTOR */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-3 flex items-center gap-2">
-              <CalendarDays size={19} className="text-indigo-600" />
-              <h2 className="font-semibold text-slate-900">Pilih Event</h2>
-            </div>
+      {loading ? (
+        <div
+          className={`${adminClasses.card} flex items-center justify-center py-16 text-sm text-[#3A252D]/60`}
+        >
+          <LoaderCircle size={20} className="mr-2 animate-spin text-[#C65C7F]" />
+          Memuat data...
+        </div>
+      ) : !selectedEventId ? (
+        <div className="rounded-2xl border border-dashed border-[#3A252D]/20 bg-white px-5 py-12 text-center">
+          <Ticket size={32} className="mx-auto text-[#C65C7F]/50" />
+          <p className="mt-3 font-semibold text-[#3A252D]">Belum ada event</p>
+          <p className="mt-1 text-sm text-[#3A252D]/55">
+            Tambahkan event terlebih dahulu untuk mengelola kursi.
+          </p>
+        </div>
+      ) : categories.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#3A252D]/20 bg-white px-5 py-12 text-center">
+          <Ticket size={32} className="mx-auto text-[#C65C7F]/50" />
+          <p className="mt-3 font-semibold text-[#3A252D]">
+            Kategori tiket belum tersedia
+          </p>
+          <p className="mt-1 text-sm text-[#3A252D]/55">
+            Buat kategori tiket terlebih dahulu untuk event ini.
+          </p>
+        </div>
+      ) : activeTab === "generate" ? (
+        <>
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <AdminStatCard
+              label="Total Kategori"
+              value={categories.length}
+              icon={Ticket}
+              tone="dark"
+            />
+            <AdminStatCard
+              label="Total Stok Kursi"
+              value={totalStock.toLocaleString("id-ID")}
+              icon={Armchair}
+              tone="rose"
+            />
+            <AdminStatCard
+              label="Kursi Sudah Dibuat"
+              value={totalCreated.toLocaleString("id-ID")}
+              sub={`${remainingSeats.toLocaleString("id-ID")} kursi belum dibuat`}
+              icon={WandSparkles}
+              tone="success"
+            />
+          </section>
 
-            <div className="relative">
-              <select
-                value={selectedEventId}
-                onChange={(e) => handleEventChange(e.target.value)}
+          <section className="space-y-4">
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <h2 className="font-display text-lg font-semibold text-[#3A252D]">
+                  Kategori Tiket
+                </h2>
+                <p className="mt-0.5 text-sm text-[#3A252D]/60">
+                  Generate kursi sesuai jumlah stok setiap kategori.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGenerateAll}
                 disabled={
-                  loading || events.length === 0 || generationInProgress
+                  generatingAll ||
+                  generatingId !== null ||
+                  !categories.length ||
+                  remainingSeats === 0
                 }
-                className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 pr-10 text-sm font-medium text-slate-800 outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 disabled:opacity-60"
+                className={adminClasses.btnPrimary}
               >
-                <option value="">Pilih event</option>
-
-                {events.map((event) => (
-                  <option key={event.id} value={event.id}>
-                    {event.title || `Event #${event.id}`}
-                  </option>
-                ))}
-              </select>
-
-              <ChevronDown
-                size={17}
-                className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-400"
-              />
+                {generatingAll ? (
+                  <LoaderCircle size={16} className="animate-spin" />
+                ) : (
+                  <WandSparkles size={16} />
+                )}
+                {generatingAll ? "Sedang Generate..." : "Generate Semua Kursi"}
+              </button>
             </div>
 
-            {selectedEvent && (
-              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500">
-                <span>Event ID: {selectedEvent.id}</span>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {categories.map((category) => {
+                const created = seatCounts[category.id]?.count || 0;
+                const stock = Number(category.stock || 0);
+                const remaining = Math.max(stock - created, 0);
+                const progress =
+                  stock > 0 ? Math.min((created / stock) * 100, 100) : 0;
+                const isGenerating =
+                  generatingId === category.id || generatingAll;
 
-                {selectedEvent.event_date && (
-                  <span>
-                    Tanggal:{" "}
-                    {new Date(
-                      `${selectedEvent.event_date}T00:00:00`
-                    ).toLocaleDateString("id-ID", {
-                      day: "numeric",
-                      month: "long",
-                      year: "numeric",
-                    })}
-                  </span>
-                )}
+                return (
+                  <article key={category.id} className={`${adminClasses.card} p-5`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-display text-base font-semibold text-[#3A252D]">
+                          {category.name}
+                        </h3>
+                        <p className="mt-1 font-mono text-xs text-[#C65C7F] font-semibold">
+                          {formatRupiah(category.price)}
+                        </p>
+                      </div>
 
-                {selectedEvent.publish_status && (
-                  <span>Status: {selectedEvent.publish_status}</span>
-                )}
+                      <span
+                        className={`rounded-full border px-3 py-0.5 text-[11px] font-semibold ${
+                          remaining === 0
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            : "border-amber-200 bg-amber-50 text-amber-800"
+                        }`}
+                      >
+                        {remaining === 0 ? "Lengkap" : "Belum lengkap"}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      <div className="rounded-xl border border-[#3A252D]/8 bg-[#FDF7F7] p-3">
+                        <p className="text-xs text-[#3A252D]/55">Total stok</p>
+                        <p className="font-display mt-1 text-xl font-semibold text-[#3A252D] tabular-nums">
+                          {stock.toLocaleString("id-ID")}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-[#3A252D]/8 bg-[#FDF7F7] p-3">
+                        <p className="text-xs text-[#3A252D]/55">Kursi dibuat</p>
+                        <p className="font-display mt-1 text-xl font-semibold text-[#3A252D] tabular-nums">
+                          {created.toLocaleString("id-ID")}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4">
+                      <div className="mb-1.5 flex justify-between text-xs">
+                        <span className="text-[#3A252D]/55">
+                          Progres pembuatan kursi
+                        </span>
+                        <span className="font-mono font-semibold text-[#3A252D]">
+                          {Math.round(progress)}%
+                        </span>
+                      </div>
+
+                      <div className="h-2 overflow-hidden rounded-full bg-[#FAE6E7]">
+                        <div
+                          className="h-full rounded-full bg-[#3A252D] transition-all"
+                          style={{ width: `${progress}%` }}
+                        />
+                      </div>
+
+                      <p className="mt-1.5 font-mono text-[11px] text-[#3A252D]/55">
+                        {remaining.toLocaleString("id-ID")} kursi tersisa
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateOne(category)}
+                      disabled={generationInProgress || remaining === 0}
+                      className={`${adminClasses.btnAccent} mt-4 w-full`}
+                    >
+                      {isGenerating ? (
+                        <LoaderCircle size={16} className="animate-spin" />
+                      ) : (
+                        <WandSparkles size={16} />
+                      )}
+                      {remaining === 0
+                        ? "Semua Kursi Sudah Dibuat"
+                        : `Generate ${remaining} Kursi`}
+                    </button>
+
+                    <p className="mt-2.5 text-center font-mono text-[11px] text-[#3A252D]/45">
+                      Category ID: {category.id}
+                    </p>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        </>
+      ) : (
+        <>
+          <section className={`${adminClasses.card} p-5`}>
+            <div className="mb-4 flex items-center gap-2">
+              <LayoutGrid size={18} className="text-[#C65C7F]" />
+              <h2 className="font-display text-sm font-semibold text-[#3A252D]">
+                Pengaturan Denah Kursi
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label className={adminClasses.label}>Kategori Tiket</label>
+                <select
+                  value={selectedCategoryId}
+                  onChange={(e) => {
+                    setSelectedCategoryId(e.target.value);
+                    setSearchSeat("");
+                  }}
+                  className={`${adminClasses.select} w-full`}
+                >
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className={adminClasses.label}>Cari Kode Kursi</label>
+                <div className="relative">
+                  <Search
+                    size={16}
+                    className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#3A252D]/40"
+                  />
+                  <input
+                    type="text"
+                    value={searchSeat}
+                    onChange={(e) => setSearchSeat(e.target.value)}
+                    placeholder="Contoh: VIP-A001"
+                    className={`${adminClasses.input} pl-10`}
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <AdminStatCard
+              label="Total Kursi"
+              value={selectedSeats.length}
+              tone="dark"
+            />
+            <AdminStatCard
+              label="Tersedia"
+              value={statusSummary.available}
+              tone="success"
+            />
+            <AdminStatCard
+              label="Terkunci"
+              value={statusSummary.locked}
+              tone="warning"
+            />
+            <AdminStatCard
+              label="Terjual"
+              value={statusSummary.booked}
+              tone="danger"
+            />
+          </section>
+
+          <SeatMap
+            areaName={selectedCategory?.name}
+            subtitle={
+              selectedCategory ? formatRupiah(selectedCategory.price) : ""
+            }
+            seats={filteredSeats}
+            loading={loading}
+            headerAction={
+              <button
+                type="button"
+                onClick={() => loadPage(true)}
+                disabled={refreshing}
+                className={adminClasses.btnSecondary}
+              >
+                <RefreshCw
+                  size={15}
+                  className={refreshing ? "animate-spin" : ""}
+                />
+                Refresh Denah
+              </button>
+            }
+            emptyMessage={
+              selectedSeats.length === 0
+                ? "Belum ada kursi pada kategori ini."
+                : "Kursi tidak ditemukan."
+            }
+            emptyHint={
+              selectedSeats.length === 0
+                ? "Generate kursi terlebih dahulu melalui tab Generate Seat."
+                : "Coba gunakan kata kunci pencarian lain."
+            }
+            footer={
+              <>
+                <span>
+                  Menampilkan {filteredSeats.length} dari {selectedSeats.length}{" "}
+                  kursi
+                </span>
+                <span>Category ID: {selectedCategoryId || "-"}</span>
+              </>
+            }
+          />
+
+          <section className={`${adminClasses.card} overflow-hidden`}>
+            <div className="flex items-center gap-2.5 border-b border-[#3A252D]/10 p-5">
+              <ListChecks size={18} className="text-[#C65C7F]" />
+              <div>
+                <h2 className="font-display text-sm font-semibold text-[#3A252D]">
+                  Detail Data Kursi
+                </h2>
+                <p className="text-xs text-[#3A252D]/55">
+                  Data yang diambil langsung dari database.
+                </p>
+              </div>
+            </div>
+
+            {filteredSeats.length === 0 ? (
+              <p className="p-8 text-center text-sm text-[#3A252D]/55">
+                Tidak ada data kursi.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[600px] text-left text-sm">
+                  <thead>
+                    <tr className={adminClasses.tableHeaderRow}>
+                      <th className="px-5 py-3">ID</th>
+                      <th className="px-5 py-3">Kode Kursi</th>
+                      <th className="px-5 py-3">Kategori ID</th>
+                      <th className="px-5 py-3">Status</th>
+                      <th className="px-5 py-3">Locked By</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredSeats.map((seat) => (
+                      <tr key={seat.id} className={adminClasses.tableRow}>
+                        <td className="px-5 py-3 font-mono text-xs text-[#3A252D]/60">
+                          {seat.id}
+                        </td>
+                        <td className="px-5 py-3 font-mono font-semibold text-[#3A252D]">
+                          {seat.seat_code}
+                        </td>
+                        <td className="px-5 py-3 font-mono text-xs text-[#3A252D]/60">
+                          {seat.ticket_category_id}
+                        </td>
+                        <td className="px-5 py-3">
+                          <SeatStatusBadge status={seat.status} />
+                        </td>
+                        <td className="px-5 py-3 font-mono text-xs text-[#3A252D]/60">
+                          {seat.locked_by ?? "-"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </section>
-
-          {/* MAIN TABS */}
-          <div className="flex flex-wrap gap-2 border-b border-slate-200">
-            <button
-              type="button"
-              onClick={() => setActiveTab("generate")}
-              className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
-                activeTab === "generate"
-                  ? "border-indigo-600 text-indigo-700"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <WandSparkles size={17} />
-              Generate Seat
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("layout")}
-              className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${
-                activeTab === "layout"
-                  ? "border-indigo-600 text-indigo-700"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <LayoutGrid size={17} />
-              Seat Layout
-            </button>
-          </div>
-
-          {loading ? (
-            <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white py-16 text-sm text-slate-500">
-              <LoaderCircle size={20} className="mr-2 animate-spin" />
-              Memuat data...
-            </div>
-          ) : !selectedEventId ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center">
-              <Ticket size={32} className="mx-auto text-slate-300" />
-              <p className="mt-3 font-semibold text-slate-700">
-                Belum ada event
-              </p>
-              <p className="mt-1 text-sm text-slate-500">
-                Tambahkan event terlebih dahulu untuk mengelola kursi.
-              </p>
-            </div>
-          ) : categories.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center">
-              <Ticket size={32} className="mx-auto text-slate-300" />
-              <p className="mt-3 font-semibold text-slate-700">
-                Kategori tiket belum tersedia
-              </p>
-              <p className="mt-1 text-sm text-slate-500">
-                Buat kategori tiket terlebih dahulu untuk event ini.
-              </p>
-            </div>
-          ) : activeTab === "generate" ? (
-            <>
-              {/* GENERATE SUMMARY */}
-              <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm text-slate-500">Total kategori</p>
-                    <Ticket size={20} className="text-indigo-600" />
-                  </div>
-                  <p className="mt-3 text-3xl font-bold text-slate-900">
-                    {categories.length}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm text-slate-500">Total stok kursi</p>
-                    <Armchair size={20} className="text-indigo-600" />
-                  </div>
-                  <p className="mt-3 text-3xl font-bold text-slate-900">
-                    {totalStock.toLocaleString("id-ID")}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <p className="text-sm text-slate-500">Kursi sudah dibuat</p>
-                    <WandSparkles size={20} className="text-emerald-600" />
-                  </div>
-                  <p className="mt-3 text-3xl font-bold text-slate-900">
-                    {totalCreated.toLocaleString("id-ID")}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {remainingSeats.toLocaleString("id-ID")} kursi belum dibuat
-                  </p>
-                </div>
-              </section>
-
-              {/* GENERATE CATEGORY */}
-              <section className="space-y-4">
-                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                  <div>
-                    <h2 className="text-lg font-bold text-slate-900">
-                      Kategori Tiket
-                    </h2>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Generate kursi sesuai jumlah stok setiap kategori.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleGenerateAll}
-                    disabled={
-                      generatingAll ||
-                      generatingId !== null ||
-                      !categories.length ||
-                      remainingSeats === 0
-                    }
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {generatingAll ? (
-                      <LoaderCircle size={17} className="animate-spin" />
-                    ) : (
-                      <WandSparkles size={17} />
-                    )}
-                    {generatingAll ? "Sedang Generate..." : "Generate Semua Kursi"}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  {categories.map((category) => {
-                    const created = seatCounts[category.id]?.count || 0;
-                    const stock = Number(category.stock || 0);
-                    const remaining = Math.max(stock - created, 0);
-
-                    const progress =
-                      stock > 0
-                        ? Math.min((created / stock) * 100, 100)
-                        : 0;
-
-                    const isGenerating =
-                      generatingId === category.id || generatingAll;
-
-                    return (
-                      <article
-                        key={category.id}
-                        className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <h3 className="text-lg font-bold text-slate-900">
-                              {category.name}
-                            </h3>
-                            <p className="mt-1 text-sm text-slate-500">
-                              {formatRupiah(category.price)}
-                            </p>
-                          </div>
-
-                          <span
-                            className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                              remaining === 0
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-amber-50 text-amber-700"
-                            }`}
-                          >
-                            {remaining === 0 ? "Lengkap" : "Belum lengkap"}
-                          </span>
-                        </div>
-
-                        <div className="mt-5 grid grid-cols-2 gap-3">
-                          <div className="rounded-xl bg-slate-50 p-3">
-                            <p className="text-xs text-slate-500">Total stok</p>
-                            <p className="mt-1 text-xl font-bold text-slate-900">
-                              {stock.toLocaleString("id-ID")}
-                            </p>
-                          </div>
-
-                          <div className="rounded-xl bg-slate-50 p-3">
-                            <p className="text-xs text-slate-500">Kursi dibuat</p>
-                            <p className="mt-1 text-xl font-bold text-slate-900">
-                              {created.toLocaleString("id-ID")}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="mt-4">
-                          <div className="mb-2 flex justify-between text-xs">
-                            <span className="text-slate-500">
-                              Progres pembuatan kursi
-                            </span>
-                            <span className="font-semibold text-slate-700">
-                              {Math.round(progress)}%
-                            </span>
-                          </div>
-
-                          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                            <div
-                              className="h-full rounded-full bg-indigo-600 transition-all"
-                              style={{ width: `${progress}%` }}
-                            />
-                          </div>
-
-                          <p className="mt-2 text-xs text-slate-500">
-                            {remaining.toLocaleString("id-ID")} kursi tersisa
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleGenerateOne(category)}
-                          disabled={generationInProgress || remaining === 0}
-                          className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {isGenerating ? (
-                            <LoaderCircle size={17} className="animate-spin" />
-                          ) : (
-                            <WandSparkles size={17} />
-                          )}
-
-                          {remaining === 0
-                            ? "Semua Kursi Sudah Dibuat"
-                            : `Generate ${remaining} Kursi`}
-                        </button>
-
-                        <p className="mt-3 text-center text-xs text-slate-400">
-                          Category ID: {category.id}
-                        </p>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            </>
-          ) : (
-            <>
-              {/* SEAT LAYOUT FILTER */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="mb-4 flex items-center gap-2">
-                  <LayoutGrid size={19} className="text-indigo-600" />
-                  <h2 className="font-semibold text-slate-900">
-                    Pengaturan Denah Kursi
-                  </h2>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-slate-700">
-                      Kategori Tiket
-                    </label>
-
-                    <select
-                      value={selectedCategoryId}
-                      onChange={(e) => {
-                        setSelectedCategoryId(e.target.value);
-                        setSearchSeat("");
-                      }}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                    >
-                      {categories.map((category) => (
-                        <option key={category.id} value={category.id}>
-                          {category.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-2 block text-sm font-medium text-slate-700">
-                      Cari kode kursi
-                    </label>
-
-                    <div className="relative">
-                      <Search
-                        size={17}
-                        className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                      />
-                      <input
-                        type="text"
-                        value={searchSeat}
-                        onChange={(e) => setSearchSeat(e.target.value)}
-                        placeholder="Contoh: VIP-A001"
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              {/* SEAT STATUS SUMMARY */}
-              <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <p className="text-xs font-medium text-slate-500">
-                    Total kursi
-                  </p>
-                  <p className="mt-2 text-2xl font-bold text-slate-900">
-                    {selectedSeats.length}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
-                  <p className="text-xs font-medium text-emerald-700">
-                    Tersedia
-                  </p>
-                  <p className="mt-2 text-2xl font-bold text-emerald-800">
-                    {statusSummary.available}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                  <p className="text-xs font-medium text-amber-700">
-                    Terkunci
-                  </p>
-                  <p className="mt-2 text-2xl font-bold text-amber-800">
-                    {statusSummary.locked}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-red-200 bg-red-50 p-4">
-                  <p className="text-xs font-medium text-red-700">
-                    Terjual
-                  </p>
-                  <p className="mt-2 text-2xl font-bold text-red-800">
-                    {statusSummary.booked}
-                  </p>
-                </div>
-              </section>
-
-              <SeatMap
-                areaName={selectedCategory?.name}
-                subtitle={
-                  selectedCategory
-                    ? formatRupiah(selectedCategory.price)
-                    : ""
-                }
-                seats={filteredSeats}
-                loading={loading}
-                theme="light"
-                headerAction={
-                  <button
-                    type="button"
-                    onClick={() => loadPage(true)}
-                    disabled={refreshing}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      size={15}
-                      className={refreshing ? "animate-spin" : ""}
-                    />
-                    Refresh Denah
-                  </button>
-                }
-                emptyMessage={
-                  selectedSeats.length === 0
-                    ? "Belum ada kursi pada kategori ini."
-                    : "Kursi tidak ditemukan."
-                }
-                emptyHint={
-                  selectedSeats.length === 0
-                    ? "Generate kursi terlebih dahulu melalui tab Generate Seat."
-                    : "Coba gunakan kata kunci pencarian lain."
-                }
-                footer={
-                  <>
-                    <span>
-                      Menampilkan {filteredSeats.length} dari{" "}
-                      {selectedSeats.length} kursi
-                    </span>
-                    <span>Category ID: {selectedCategoryId || "-"}</span>
-                  </>
-                }
-              />
-
-              {/* SEAT TABLE */}
-              <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div className="flex items-center gap-2 border-b border-slate-100 p-5">
-                  <ListChecks size={19} className="text-indigo-600" />
-                  <div>
-                    <h2 className="font-bold text-slate-900">
-                      Detail Data Kursi
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Data yang diambil langsung dari database.
-                    </p>
-                  </div>
-                </div>
-
-                {filteredSeats.length === 0 ? (
-                  <p className="p-6 text-center text-sm text-slate-500">
-                    Tidak ada data kursi.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                        <tr>
-                          <th className="px-5 py-3">ID</th>
-                          <th className="px-5 py-3">Kode Kursi</th>
-                          <th className="px-5 py-3">Kategori ID</th>
-                          <th className="px-5 py-3">Status</th>
-                          <th className="px-5 py-3">Locked By</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {filteredSeats.map((seat) => (
-                          <tr
-                            key={seat.id}
-                            className="transition hover:bg-slate-50"
-                          >
-                            <td className="px-5 py-3 text-slate-500">
-                              {seat.id}
-                            </td>
-                            <td className="px-5 py-3 font-semibold text-slate-800">
-                              {seat.seat_code}
-                            </td>
-                            <td className="px-5 py-3 text-slate-500">
-                              {seat.ticket_category_id}
-                            </td>
-                            <td className="px-5 py-3">
-                              <SeatStatusBadge status={seat.status} />
-                            </td>
-                            <td className="px-5 py-3 text-slate-500">
-                              {seat.locked_by ?? "-"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-            </>
-          )}
-        </div>
-      </main>
-    </div>
+        </>
+      )}
+    </main>
   );
 }

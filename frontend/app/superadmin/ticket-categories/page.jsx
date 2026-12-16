@@ -1,10 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, RefreshCw, Download, AlertTriangle } from "lucide-react";
+import { Download, RefreshCw, Search } from "lucide-react";
 
+import {
+  AdminAlert,
+  AdminPageHeader,
+  AdminStatCard,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
-// Aman dipakai baik env berisi "http://localhost:5000" maupun "http://localhost:5000/api"
 const API_URL =
   (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000")
     .replace(/\/+$/, "")
@@ -12,11 +17,11 @@ const API_URL =
 const PAGE_SIZE = 8;
 
 const STATUS_STYLES = {
-  aktif: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
-  "sold out": "border-red-400/30 bg-red-400/10 text-red-300",
-  nonaktif: "border-zinc-700 bg-zinc-800/60 text-zinc-400",
-  "belum mulai": "border-amber-400/30 bg-amber-400/10 text-amber-300",
-  berakhir: "border-zinc-700 bg-zinc-800/60 text-zinc-400",
+  aktif: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  "sold out": "border-rose-200 bg-rose-50 text-rose-800",
+  nonaktif: "border-[#3A252D]/15 bg-[#F7EEED] text-[#3A252D]/65",
+  "belum mulai": "border-amber-200 bg-amber-50 text-amber-800",
+  berakhir: "border-[#3A252D]/15 bg-[#F7EEED] text-[#3A252D]/65",
 };
 
 const rupiah = (n) =>
@@ -74,7 +79,6 @@ export default function TicketCategoriesPage() {
       if (!catRes.ok) throw new Error(catJson.message || "Gagal memuat data");
       setCategories(catJson.data || []);
 
-      // daftar event hanya untuk nama & filter, tidak fatal jika gagal
       if (evRes.ok) {
         const evJson = await evRes.json();
         setEvents(evJson.data || []);
@@ -128,14 +132,9 @@ export default function TicketCategoriesPage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return rows.filter((c) => {
-      if (eventFilter !== "all" && String(c.event_id) !== eventFilter)
-        return false;
+      if (eventFilter !== "all" && String(c.event_id) !== eventFilter) return false;
       if (statusFilter !== "all" && c.status !== statusFilter) return false;
-      if (
-        q &&
-        !`${c.name} ${c.eventLabel}`.toLowerCase().includes(q)
-      )
-        return false;
+      if (q && !`${c.name} ${c.eventLabel}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [rows, search, eventFilter, statusFilter]);
@@ -145,7 +144,6 @@ export default function TicketCategoriesPage() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  // kategori yang stoknya hampir habis (>= 80% terjual, belum sold out)
   const lowStock = useMemo(
     () =>
       rows
@@ -156,9 +154,7 @@ export default function TicketCategoriesPage() {
             Number(c.sold) < Number(c.stock) &&
             Number(c.sold) / Number(c.stock) >= 0.8
         )
-        .sort(
-          (a, b) => b.sold / b.stock - a.sold / a.stock
-        )
+        .sort((a, b) => b.sold / b.stock - a.sold / a.stock)
         .slice(0, 6),
     [rows]
   );
@@ -201,335 +197,299 @@ export default function TicketCategoriesPage() {
     URL.revokeObjectURL(url);
   };
 
-  const statCards = [
-    {
-      label: "Total Kategori",
-      value: stats.total,
-      sub: `${stats.active} kategori aktif`,
-      tone: "text-emerald-400",
-    },
-    {
-      label: "Total Stok",
-      value: stats.totalStock.toLocaleString("id-ID"),
-      sub: "kapasitas seluruh kategori",
-      tone: "text-zinc-500",
-    },
-    {
-      label: "Tiket Terjual",
-      value: stats.totalSold.toLocaleString("id-ID"),
-      sub: `${stats.soldPct}% dari total stok`,
-      tone: "text-emerald-400",
-    },
-    {
-      label: "Estimasi Revenue",
-      value: rupiah(stats.revenue),
-      sub: "terjual × harga tiket",
-      tone: "text-zinc-500",
-    },
-  ];
-
-  const selectClass =
-    "rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-200 outline-none focus:border-violet-400/50";
-
   return (
-    <div className="bg-[#07070b] text-zinc-100">
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* TOPBAR */}
-        <div className="flex justify-end border-b border-zinc-800 px-4 py-4 sm:px-8">
-          <div className="relative hidden w-full max-w-md lg:block">
-            <Search
-              size={15}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
-            />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari kategori atau event..."
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950/60 py-2.5 pl-9 pr-4 text-sm text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-violet-400/50"
-            />
-          </div>
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Ticketing Inventory"
+        title="Ticket Categories"
+        description="Monitoring stok, penjualan, dan status seluruh kategori tiket di SMEncore."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={fetchData}
+              disabled={loading}
+              className={adminClasses.btnSecondary}
+            >
+              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={!filtered.length}
+              className={adminClasses.btnPrimary}
+            >
+              <Download size={15} />
+              <span>Export CSV</span>
+            </button>
+          </>
+        }
+      />
 
-        </div>
+      {error && (
+        <AdminAlert
+          type="error"
+          action={
+            <button
+              type="button"
+              onClick={fetchData}
+              className="rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+            >
+              Coba lagi
+            </button>
+          }
+        >
+          {error}
+        </AdminAlert>
+      )}
 
-        <main className="flex-1 px-8 py-8">
-          {/* HEADING */}
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h1 className="font-display text-3xl font-bold text-white">
-                Ticket Categories
-              </h1>
-              <p className="mt-2 text-sm text-zinc-500">
-                Monitoring stok, penjualan, dan status seluruh kategori tiket di
-                SMEncore
-              </p>
-            </div>
+      {/* STAT CARDS */}
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminStatCard
+          label="Total Kategori"
+          value={loading ? "…" : stats.total}
+          sub={
+            <span className="font-semibold text-emerald-700">
+              {stats.active} kategori aktif
+            </span>
+          }
+          tone="dark"
+        />
+        <AdminStatCard
+          label="Total Stok"
+          value={loading ? "…" : stats.totalStock.toLocaleString("id-ID")}
+          sub="kapasitas seluruh kategori"
+        />
+        <AdminStatCard
+          label="Tiket Terjual"
+          value={loading ? "…" : stats.totalSold.toLocaleString("id-ID")}
+          sub={
+            <span className="font-semibold text-emerald-700">
+              {stats.soldPct}% dari total stok
+            </span>
+          }
+          tone="success"
+        />
+        <AdminStatCard
+          label="Estimasi Revenue"
+          value={loading ? "…" : rupiah(stats.revenue)}
+          sub="terjual × harga tiket"
+          tone="rose"
+        />
+      </section>
 
-            <div className="flex gap-3">
-              <button
-                onClick={fetchData}
-                disabled={loading}
-                className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm text-zinc-200 transition-colors hover:bg-zinc-900 disabled:opacity-50"
-              >
-                <RefreshCw
-                  size={14}
-                  className={loading ? "animate-spin" : ""}
+      {/* TABLE + SIDE PANEL */}
+      <section className="grid gap-5 xl:grid-cols-3">
+        <div className={`${adminClasses.card} overflow-hidden xl:col-span-2`}>
+          <div className="flex flex-col gap-3 border-b border-[#3A252D]/10 p-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <h2 className="font-display text-base font-semibold text-[#3A252D]">
+              Daftar Kategori Tiket
+            </h2>
+
+            <div className="flex flex-wrap gap-2">
+              <div className="relative w-full sm:w-52">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#3A252D]/40"
                 />
-                Refresh
-              </button>
-              <button
-                onClick={exportCsv}
-                disabled={!filtered.length}
-                className="flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cari kategori/event..."
+                  className={`${adminClasses.input} pl-9`}
+                />
+              </div>
+
+              <select
+                value={eventFilter}
+                onChange={(e) => setEventFilter(e.target.value)}
+                className={adminClasses.select}
               >
-                <Download size={14} />
-                Export CSV
-              </button>
+                <option value="all">Semua Event</option>
+                {events.map((ev) => (
+                  <option key={ev.id} value={String(ev.id)}>
+                    {ev.title || ev.name || `Event #${ev.id}`}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className={adminClasses.select}
+              >
+                <option value="all">Semua Status</option>
+                <option value="aktif">Aktif</option>
+                <option value="nonaktif">Nonaktif</option>
+                <option value="sold out">Sold Out</option>
+                <option value="belum mulai">Belum Mulai</option>
+                <option value="berakhir">Berakhir</option>
+              </select>
             </div>
           </div>
 
-          {/* ERROR */}
-          {error && (
-            <div className="mt-6 flex items-center gap-3 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">
-              <AlertTriangle size={16} />
-              <span className="flex-1">{error}</span>
-              <button onClick={fetchData} className="underline">
-                Coba lagi
-              </button>
-            </div>
-          )}
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[700px] text-left text-sm">
+              <thead>
+                <tr className={adminClasses.tableHeaderRow}>
+                  <th className="px-5 py-3.5">Kategori</th>
+                  <th className="px-5 py-3.5">Harga</th>
+                  <th className="px-5 py-3.5">Penjualan</th>
+                  <th className="px-5 py-3.5">Periode Jual</th>
+                  <th className="px-5 py-3.5">Status</th>
+                </tr>
+              </thead>
 
-          {/* STAT CARDS */}
-          <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-            {statCards.map((s) => (
-              <div
-                key={s.label}
-                className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-6"
-              >
-                <div className="font-mono text-[11px] uppercase tracking-widest text-zinc-500">
-                  {s.label}
-                </div>
-                <div className="mt-3 font-display text-3xl font-bold text-white">
-                  {loading ? "…" : s.value}
-                </div>
-                <div className={`mt-2 text-[13px] ${s.tone}`}>
-                  {s.sub}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* TABLE + SIDE PANEL */}
-          <div className="mt-6 grid gap-5 xl:grid-cols-3">
-            <section className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-6 xl:col-span-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display text-base font-semibold text-white">
-                  Daftar Kategori Tiket
-                </h2>
-
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    value={eventFilter}
-                    onChange={(e) => setEventFilter(e.target.value)}
-                    className={selectClass}
-                  >
-                    <option value="all">Semua Event</option>
-                    {events.map((ev) => (
-                      <option key={ev.id} value={String(ev.id)}>
-                        {ev.title || ev.name || `Event #${ev.id}`}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className={selectClass}
-                  >
-                    <option value="all">Semua Status</option>
-                    <option value="aktif">Aktif</option>
-                    <option value="nonaktif">Nonaktif</option>
-                    <option value="sold out">Sold Out</option>
-                    <option value="belum mulai">Belum Mulai</option>
-                    <option value="berakhir">Berakhir</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="mt-5 overflow-x-auto">
-                <table className="w-full min-w-[720px] text-left text-[13px]">
-                  <thead>
-                    <tr className="border-b border-zinc-800 font-mono text-[10px] uppercase tracking-widest text-zinc-500">
-                      <th className="pb-3 pr-4 font-medium">Kategori</th>
-                      <th className="pb-3 pr-4 font-medium">Harga</th>
-                      <th className="pb-3 pr-4 font-medium">Penjualan</th>
-                      <th className="pb-3 pr-4 font-medium">Periode Jual</th>
-                      <th className="pb-3 font-medium">Status</th>
+              <tbody>
+                {loading &&
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <tr key={i} className={adminClasses.tableRow}>
+                      <td colSpan={5} className="px-5 py-4">
+                        <div className="h-4 animate-pulse rounded bg-[#FAE6E7]/70" />
+                      </td>
                     </tr>
-                  </thead>
+                  ))}
 
-                  <tbody>
-                    {loading &&
-                      Array.from({ length: 5 }).map((_, i) => (
-                        <tr key={i} className="border-b border-zinc-900">
-                          <td colSpan={5} className="py-4">
-                            <div className="h-4 animate-pulse rounded bg-zinc-900" />
-                          </td>
-                        </tr>
-                      ))}
+                {!loading && paged.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-16 text-center text-sm text-[#3A252D]/55">
+                      Belum ada kategori tiket
+                    </td>
+                  </tr>
+                )}
 
-                    {!loading && paged.length === 0 && (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="py-16 text-center text-sm text-zinc-500"
-                        >
-                          belum ada kategori tiket
+                {!loading &&
+                  paged.map((c) => {
+                    const pct = c.stock
+                      ? Math.min(100, Math.round((c.sold / c.stock) * 100))
+                      : 0;
+                    return (
+                      <tr key={c.id} className={adminClasses.tableRow}>
+                        <td className="px-5 py-4">
+                          <div className="font-semibold text-[#3A252D]">{c.name}</div>
+                          <div className="mt-0.5 text-xs text-[#3A252D]/55">
+                            {c.eventLabel}
+                          </div>
+                        </td>
+
+                        <td className="px-5 py-4 font-mono text-sm font-medium text-[#3A252D] tabular-nums">
+                          {rupiah(c.price)}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <div className="flex items-center justify-between font-mono text-[11px] text-[#3A252D]/70">
+                            <span>
+                              {c.sold}/{c.stock}
+                            </span>
+                            <span>{pct}%</span>
+                          </div>
+                          <div className="mt-1.5 h-2 w-36 overflow-hidden rounded-full bg-[#FAE6E7]">
+                            <div
+                              className={`h-full rounded-full ${
+                                pct >= 100
+                                  ? "bg-rose-500"
+                                  : pct >= 80
+                                    ? "bg-amber-500"
+                                    : "bg-[#3A252D]"
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </td>
+
+                        <td className="px-5 py-4 font-mono text-xs text-[#3A252D]/65">
+                          {formatDate(c.sale_start_at)}
+                          <span className="mx-1 text-[#3A252D]/35">→</span>
+                          {formatDate(c.sale_end_at)}
+                        </td>
+
+                        <td className="px-5 py-4">
+                          <span
+                            className={`inline-flex rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                              STATUS_STYLES[c.status]
+                            }`}
+                          >
+                            {c.status}
+                          </span>
                         </td>
                       </tr>
-                    )}
-
-                    {!loading &&
-                      paged.map((c) => {
-                        const pct = c.stock
-                          ? Math.min(
-                              100,
-                              Math.round((c.sold / c.stock) * 100)
-                            )
-                          : 0;
-                        return (
-                          <tr
-                            key={c.id}
-                            className="border-b border-zinc-900 transition-colors hover:bg-zinc-900/40"
-                          >
-                            <td className="py-4 pr-4">
-                              <div className="font-semibold text-white">
-                                {c.name}
-                              </div>
-                              <div className="mt-0.5 text-[12px] text-zinc-500">
-                                {c.eventLabel}
-                              </div>
-                            </td>
-
-                            <td className="py-4 pr-4 text-zinc-200">
-                              {rupiah(c.price)}
-                            </td>
-
-                            <td className="py-4 pr-4">
-                              <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400">
-                                <span>
-                                  {c.sold}/{c.stock}
-                                </span>
-                                <span>{pct}%</span>
-                              </div>
-                              <div className="mt-1.5 h-1.5 w-36 overflow-hidden rounded-full bg-zinc-800">
-                                <div
-                                  className={`h-full rounded-full ${
-                                    pct >= 100
-                                      ? "bg-red-400"
-                                      : pct >= 80
-                                      ? "bg-amber-400"
-                                      : "bg-gradient-to-r from-violet-500 to-violet-400"
-                                  }`}
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            </td>
-
-                            <td className="py-4 pr-4 font-mono text-[11px] text-zinc-400">
-                              {formatDate(c.sale_start_at)}
-                              <span className="mx-1 text-zinc-600">→</span>
-                              {formatDate(c.sale_end_at)}
-                            </td>
-
-                            <td className="py-4">
-                              <span
-                                className={`rounded-full border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider ${
-                                  STATUS_STYLES[c.status]
-                                }`}
-                              >
-                                {c.status}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* PAGINATION */}
-              {!loading && filtered.length > 0 && (
-                <div className="mt-5 flex items-center justify-between font-mono text-[11px] text-zinc-500">
-                  <span>
-                    {filtered.length} kategori · halaman {page}/{totalPages}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={page === 1}
-                      className="rounded-md border border-zinc-800 px-3 py-1.5 text-zinc-300 hover:bg-zinc-900 disabled:opacity-40"
-                    >
-                      Prev
-                    </button>
-                    <button
-                      onClick={() =>
-                        setPage((p) => Math.min(totalPages, p + 1))
-                      }
-                      disabled={page === totalPages}
-                      className="rounded-md border border-zinc-800 px-3 py-1.5 text-zinc-300 hover:bg-zinc-900 disabled:opacity-40"
-                    >
-                      Next
-                    </button>
-                  </div>
-                </div>
-              )}
-            </section>
-
-            {/* STOK HAMPIR HABIS */}
-            <section className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-6">
-              <h2 className="font-display text-base font-semibold text-white">
-                Stok Hampir Habis
-              </h2>
-              <p className="mt-1 font-mono text-[11px] text-zinc-500">
-                ≥ 80% terjual
-              </p>
-
-              {lowStock.length === 0 ? (
-                <div className="flex h-48 items-center justify-center text-sm text-zinc-500">
-                  belum ada kategori kritis
-                </div>
-              ) : (
-                <ul className="mt-5 flex flex-col gap-4">
-                  {lowStock.map((c) => {
-                    const pct = Math.round((c.sold / c.stock) * 100);
-                    return (
-                      <li key={c.id}>
-                        <div className="flex items-center justify-between text-[13px]">
-                          <span className="font-semibold text-white">
-                            {c.name}
-                          </span>
-                          <span className="font-mono text-[11px] text-amber-300">
-                            sisa {c.stock - c.sold}
-                          </span>
-                        </div>
-                        <div className="text-[12px] text-zinc-500">
-                          {c.eventLabel}
-                        </div>
-                        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800">
-                          <div
-                            className="h-full rounded-full bg-amber-400"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </li>
                     );
                   })}
-                </ul>
-              )}
-            </section>
+              </tbody>
+            </table>
           </div>
-        </main>
-      </div>
-    </div>
+
+          {!loading && filtered.length > 0 && (
+            <div className="flex items-center justify-between border-t border-[#3A252D]/10 bg-[#FDF7F7] px-5 py-3.5 text-xs text-[#3A252D]/60">
+              <span>
+                {filtered.length} kategori · halaman {page}/{totalPages}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1}
+                  className="rounded-lg border border-[#3A252D]/15 bg-white px-3 py-1.5 font-semibold text-[#3A252D] hover:bg-[#FAE6E7] disabled:opacity-40"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page === totalPages}
+                  className="rounded-lg border border-[#3A252D]/15 bg-white px-3 py-1.5 font-semibold text-[#3A252D] hover:bg-[#FAE6E7] disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* STOK HAMPIR HABIS */}
+        <aside className={`${adminClasses.card} p-5`}>
+          <div className="border-b border-[#3A252D]/8 pb-3.5">
+            <h2 className="font-display text-base font-semibold text-[#3A252D]">
+              Stok Hampir Habis
+            </h2>
+            <p className="mt-0.5 font-mono text-[11px] text-[#3A252D]/55">
+              ≥ 80% terjual
+            </p>
+          </div>
+
+          {lowStock.length === 0 ? (
+            <div className="flex h-48 items-center justify-center text-sm text-[#3A252D]/55">
+              Belum ada kategori kritis
+            </div>
+          ) : (
+            <ul className="mt-4 flex flex-col gap-4">
+              {lowStock.map((c) => {
+                const pct = Math.round((c.sold / c.stock) * 100);
+                return (
+                  <li key={c.id} className="rounded-xl border border-[#3A252D]/8 bg-[#FDF7F7] p-3.5">
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="font-semibold text-[#3A252D]">{c.name}</span>
+                      <span className="font-mono text-xs font-semibold text-amber-700">
+                        sisa {c.stock - c.sold}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-[#3A252D]/55">
+                      {c.eventLabel}
+                    </div>
+                    <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-[#FAE6E7]">
+                      <div
+                        className="h-full rounded-full bg-amber-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </aside>
+      </section>
+    </main>
   );
 }

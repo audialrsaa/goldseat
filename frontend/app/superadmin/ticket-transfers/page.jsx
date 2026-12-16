@@ -1,9 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, RefreshCw, Download, AlertTriangle } from "lucide-react";
+import { Download, RefreshCw, Search } from "lucide-react";
 
 import { getToken } from "../../../lib/api";
+import {
+  AdminAlert,
+  AdminPageHeader,
+  AdminStatCard,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
 const API_URL =
   (process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000")
@@ -12,12 +18,11 @@ const API_URL =
 
 const PAGE_SIZE = 8;
 
-
 const STATUS_STYLES = {
-  pending: "border-amber-400/30 bg-amber-400/10 text-amber-300",
-  accepted: "border-emerald-400/30 bg-emerald-400/10 text-emerald-300",
-  cancelled: "border-red-400/30 bg-red-400/10 text-red-300",
-  expired: "border-zinc-700 bg-zinc-800/60 text-zinc-400",
+  pending: "border-amber-200 bg-amber-50 text-amber-800",
+  accepted: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  cancelled: "border-rose-200 bg-rose-50 text-rose-800",
+  expired: "border-[#3A252D]/15 bg-[#F7EEED] text-[#3A252D]/65",
 };
 
 function parseDate(value) {
@@ -50,7 +55,6 @@ function timeLeft(value) {
   return h > 0 ? `${h}j ${m}m lagi` : `${m}m lagi`;
 }
 
-// pending yang sudah lewat expires_at dianggap expired di tampilan
 function effectiveStatus(t) {
   if (t.status === "pending") {
     const exp = parseDate(t.expires_at);
@@ -92,9 +96,7 @@ export default function TicketTransfersPage() {
       }
       if (!res.ok) {
         throw new Error(
-          json.message ||
-            json.msg ||
-            `Gagal memuat data (HTTP ${res.status}).`
+          json.message || json.msg || `Gagal memuat data (HTTP ${res.status}).`
         );
       }
       if (!Array.isArray(json.data)) {
@@ -144,8 +146,9 @@ export default function TicketTransfersPage() {
         }`
           .toLowerCase()
           .includes(q)
-      )
+      ) {
         return false;
+      }
       return true;
     });
   }, [rows, search, statusFilter]);
@@ -155,7 +158,6 @@ export default function TicketTransfersPage() {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  // transfer pending yang akan kedaluwarsa dalam 6 jam
   const expiringSoon = useMemo(() => {
     const limit = Date.now() + 6 * 3600000;
     return rows
@@ -204,297 +206,274 @@ export default function TicketTransfersPage() {
     URL.revokeObjectURL(url);
   };
 
-  const statCards = [
-    {
-      label: "Total Transfer",
-      value: stats.total,
-      sub: "seluruh permintaan transfer",
-      tone: "text-zinc-500",
-    },
-    {
-      label: "Menunggu",
-      value: stats.pending,
-      sub: "belum diterima penerima",
-      tone: "text-amber-300",
-    },
-    {
-      label: "Berhasil",
-      value: stats.accepted,
-      sub: `${stats.successRate}% dari transfer selesai`,
-      tone: "text-emerald-400",
-    },
-    {
-      label: "Gagal",
-      value: stats.failed,
-      sub: "dibatalkan atau kedaluwarsa",
-      tone: "text-red-400",
-    },
-  ];
-
-  const selectClass =
-    "rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-200 outline-none focus:border-violet-400/50";
-
   return (
-    <div className="bg-[#07070b] text-zinc-100">
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* TOPBAR */}
-        <div className="flex justify-end border-b border-zinc-800 px-4 py-4 sm:px-8">
-          <div className="relative hidden w-full max-w-md lg:block">
-            <Search
-              size={15}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
-            />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari email, ID transfer, atau ID tiket..."
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950/60 py-2.5 pl-9 pr-4 text-sm text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-violet-400/50"
-            />
-          </div>
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Ownership Transfer"
+        title="Ticket Transfers"
+        description="Monitoring perpindahan kepemilikan tiket antar pengguna di SMEncore."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={fetchData}
+              disabled={loading}
+              className={adminClasses.btnSecondary}
+            >
+              <RefreshCw size={15} className={loading ? "animate-spin" : ""} />
+              <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={exportCsv}
+              disabled={!filtered.length}
+              className={adminClasses.btnPrimary}
+            >
+              <Download size={15} />
+              <span>Export CSV</span>
+            </button>
+          </>
+        }
+      />
 
-        </div>
+      {error && (
+        <AdminAlert
+          type="error"
+          action={
+            <button
+              type="button"
+              onClick={fetchData}
+              className="rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+            >
+              Coba lagi
+            </button>
+          }
+        >
+          {error}
+        </AdminAlert>
+      )}
 
-        <main className="flex-1 px-8 py-8">
-          {/* HEADING */}
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h1 className="font-display text-3xl font-bold text-white">
-                Ticket Transfers
-              </h1>
-              <p className="mt-2 text-sm text-zinc-500">
-                Monitoring perpindahan kepemilikan tiket antar pengguna di
-                SMEncore
-              </p>
-            </div>
+      {/* STAT CARDS */}
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminStatCard
+          label="Total Transfer"
+          value={loading ? "…" : stats.total}
+          sub="seluruh permintaan transfer"
+          tone="dark"
+        />
+        <AdminStatCard
+          label="Menunggu"
+          value={loading ? "…" : stats.pending}
+          sub={
+            <span className="font-semibold text-amber-700">
+              belum diterima penerima
+            </span>
+          }
+          tone="warning"
+        />
+        <AdminStatCard
+          label="Berhasil"
+          value={loading ? "…" : stats.accepted}
+          sub={
+            <span className="font-semibold text-emerald-700">
+              {stats.successRate}% dari transfer selesai
+            </span>
+          }
+          tone="success"
+        />
+        <AdminStatCard
+          label="Gagal"
+          value={loading ? "…" : stats.failed}
+          sub={
+            <span className="font-semibold text-rose-700">
+              dibatalkan atau kedaluwarsa
+            </span>
+          }
+          tone="danger"
+        />
+      </section>
 
-            <div className="flex gap-3">
-              <button
-                onClick={fetchData}
-                disabled={loading}
-                className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-sm text-zinc-200 transition-colors hover:bg-zinc-900 disabled:opacity-50"
-              >
-                <RefreshCw
-                  size={14}
-                  className={loading ? "animate-spin" : ""}
+      {/* TABLE + SIDE PANEL */}
+      <section className="grid gap-5 xl:grid-cols-3">
+        <div className={`${adminClasses.card} overflow-hidden xl:col-span-2`}>
+          <div className="flex flex-col gap-3 border-b border-[#3A252D]/10 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="font-display text-base font-semibold text-[#3A252D]">
+              Riwayat Transfer
+            </h2>
+
+            <div className="flex flex-wrap gap-2">
+              <div className="relative w-full sm:w-56">
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#3A252D]/40"
                 />
-                Refresh
-              </button>
-              <button
-                onClick={exportCsv}
-                disabled={!filtered.length}
-                className="flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-300 disabled:opacity-50"
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Cari email, ID transfer..."
+                  className={`${adminClasses.input} pl-9`}
+                />
+              </div>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className={adminClasses.select}
               >
-                <Download size={14} />
-                Export CSV
-              </button>
+                <option value="all">Semua Status</option>
+                <option value="pending">Pending</option>
+                <option value="accepted">Accepted</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="expired">Expired</option>
+              </select>
             </div>
           </div>
 
-          {/* ERROR */}
-          {error && (
-            <div className="mt-6 flex items-center gap-3 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-300">
-              <AlertTriangle size={16} />
-              <span className="flex-1">{error}</span>
-              <button onClick={fetchData} className="underline">
-                Coba lagi
-              </button>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[740px] text-left text-sm">
+              <thead>
+                <tr className={adminClasses.tableHeaderRow}>
+                  <th className="px-5 py-3.5">Transfer</th>
+                  <th className="px-5 py-3.5">Pengirim</th>
+                  <th className="px-5 py-3.5">Penerima</th>
+                  <th className="px-5 py-3.5">Kedaluwarsa</th>
+                  <th className="px-5 py-3.5">Status</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {loading &&
+                  Array.from({ length: 5 }).map((_, i) => (
+                    <tr key={i} className={adminClasses.tableRow}>
+                      <td colSpan={5} className="px-5 py-4">
+                        <div className="h-4 animate-pulse rounded bg-[#FAE6E7]/70" />
+                      </td>
+                    </tr>
+                  ))}
+
+                {!loading && paged.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-16 text-center text-sm text-[#3A252D]/55">
+                      Belum ada transfer tiket
+                    </td>
+                  </tr>
+                )}
+
+                {!loading &&
+                  paged.map((t) => (
+                    <tr key={t.id} className={adminClasses.tableRow}>
+                      <td className="px-5 py-4">
+                        <div className="font-mono font-semibold text-[#3A252D]">
+                          TRF-{t.id}
+                        </div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[#3A252D]/55">
+                          Tiket #{t.ticket_id}
+                        </div>
+                      </td>
+
+                      <td className="px-5 py-4 font-mono text-xs font-medium text-[#3A252D]">
+                        User #{t.from_user_id}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <div className="font-medium text-[#3A252D]">{t.to_email}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[#3A252D]/55">
+                          {t.to_user_id ? `User #${t.to_user_id}` : "belum terdaftar"}
+                        </div>
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <div className="font-mono text-xs text-[#3A252D]/70">
+                          {formatDateTime(t.expires_at)}
+                        </div>
+                        {t.viewStatus === "pending" && (
+                          <div className="mt-0.5 font-mono text-[11px] font-semibold text-amber-700">
+                            {timeLeft(t.expires_at)}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="px-5 py-4">
+                        <span
+                          className={`inline-flex rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                            STATUS_STYLES[t.viewStatus] || STATUS_STYLES.expired
+                          }`}
+                        >
+                          {t.viewStatus}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+
+          {!loading && filtered.length > 0 && (
+            <div className="flex items-center justify-between border-t border-[#3A252D]/10 bg-[#FDF7F7] px-5 py-3.5 text-xs text-[#3A252D]/60">
+              <span>
+                {filtered.length} transfer · halaman {page}/{totalPages}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1}
+                  className="rounded-lg border border-[#3A252D]/15 bg-white px-3 py-1.5 font-semibold text-[#3A252D] hover:bg-[#FAE6E7] disabled:opacity-40"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page === totalPages}
+                  className="rounded-lg border border-[#3A252D]/15 bg-white px-3 py-1.5 font-semibold text-[#3A252D] hover:bg-[#FAE6E7] disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
             </div>
           )}
+        </div>
 
-          {/* STAT CARDS */}
-          <div className="mt-6 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-            {statCards.map((s) => (
-              <div
-                key={s.label}
-                className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-6"
-              >
-                <div className="font-mono text-[11px] uppercase tracking-widest text-zinc-500">
-                  {s.label}
-                </div>
-                <div className="mt-3 font-display text-3xl font-bold text-white">
-                  {loading ? "…" : s.value}
-                </div>
-                <div className={`mt-2 text-[13px] ${s.tone}`}>{s.sub}</div>
-              </div>
-            ))}
+        {/* SEGERA KEDALUWARSA */}
+        <aside className={`${adminClasses.card} p-5`}>
+          <div className="border-b border-[#3A252D]/8 pb-3.5">
+            <h2 className="font-display text-base font-semibold text-[#3A252D]">
+              Segera Kedaluwarsa
+            </h2>
+            <p className="mt-0.5 font-mono text-[11px] text-[#3A252D]/55">
+              pending · kurang dari 6 jam
+            </p>
           </div>
 
-          {/* TABLE + SIDE PANEL */}
-          <div className="mt-6 grid gap-5 xl:grid-cols-3">
-            <section className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-6 xl:col-span-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-display text-base font-semibold text-white">
-                  Riwayat Transfer
-                </h2>
-
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className={selectClass}
+          {expiringSoon.length === 0 ? (
+            <div className="flex h-48 items-center justify-center text-sm text-[#3A252D]/55">
+              Tidak ada transfer mendesak
+            </div>
+          ) : (
+            <ul className="mt-4 flex flex-col gap-3">
+              {expiringSoon.map((t) => (
+                <li
+                  key={t.id}
+                  className="rounded-xl border border-[#3A252D]/10 bg-[#FDF7F7] px-4 py-3"
                 >
-                  <option value="all">Semua Status</option>
-                  <option value="pending">Pending</option>
-                  <option value="accepted">Accepted</option>
-                  <option value="cancelled">Cancelled</option>
-                  <option value="expired">Expired</option>
-                </select>
-              </div>
-
-              <div className="mt-5 overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left text-[13px]">
-                  <thead>
-                    <tr className="border-b border-zinc-800 font-mono text-[10px] uppercase tracking-widest text-zinc-500">
-                      <th className="pb-3 pr-4 font-medium">Transfer</th>
-                      <th className="pb-3 pr-4 font-medium">Pengirim</th>
-                      <th className="pb-3 pr-4 font-medium">Penerima</th>
-                      <th className="pb-3 pr-4 font-medium">Kedaluwarsa</th>
-                      <th className="pb-3 font-medium">Status</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {loading &&
-                      Array.from({ length: 5 }).map((_, i) => (
-                        <tr key={i} className="border-b border-zinc-900">
-                          <td colSpan={5} className="py-4">
-                            <div className="h-4 animate-pulse rounded bg-zinc-900" />
-                          </td>
-                        </tr>
-                      ))}
-
-                    {!loading && paged.length === 0 && (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="py-16 text-center text-sm text-zinc-500"
-                        >
-                          belum ada transfer tiket
-                        </td>
-                      </tr>
-                    )}
-
-                    {!loading &&
-                      paged.map((t) => (
-                        <tr
-                          key={t.id}
-                          className="border-b border-zinc-900 transition-colors hover:bg-zinc-900/40"
-                        >
-                          <td className="py-4 pr-4">
-                            <div className="font-semibold text-white">
-                              TRF-{t.id}
-                            </div>
-                            <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
-                              Tiket #{t.ticket_id}
-                            </div>
-                          </td>
-
-                          <td className="py-4 pr-4 text-zinc-200">
-                            User #{t.from_user_id}
-                          </td>
-
-                          <td className="py-4 pr-4">
-                            <div className="text-zinc-200">{t.to_email}</div>
-                            <div className="mt-0.5 font-mono text-[11px] text-zinc-500">
-                              {t.to_user_id
-                                ? `User #${t.to_user_id}`
-                                : "belum terdaftar"}
-                            </div>
-                          </td>
-
-                          <td className="py-4 pr-4">
-                            <div className="font-mono text-[11px] text-zinc-400">
-                              {formatDateTime(t.expires_at)}
-                            </div>
-                            {t.viewStatus === "pending" && (
-                              <div className="mt-0.5 font-mono text-[11px] text-amber-300">
-                                {timeLeft(t.expires_at)}
-                              </div>
-                            )}
-                          </td>
-
-                          <td className="py-4">
-                            <span
-                              className={`rounded-full border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider ${
-                                STATUS_STYLES[t.viewStatus] ||
-                                STATUS_STYLES.expired
-                              }`}
-                            >
-                              {t.viewStatus}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* PAGINATION */}
-              {!loading && filtered.length > 0 && (
-                <div className="mt-5 flex items-center justify-between font-mono text-[11px] text-zinc-500">
-                  <span>
-                    {filtered.length} transfer · halaman {page}/{totalPages}
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                      disabled={page === 1}
-                      className="rounded-md border border-zinc-800 px-3 py-1.5 text-zinc-300 hover:bg-zinc-900 disabled:opacity-40"
-                    >
-                      Prev
-                    </button>
-                    <button
-                      onClick={() =>
-                        setPage((p) => Math.min(totalPages, p + 1))
-                      }
-                      disabled={page === totalPages}
-                      className="rounded-md border border-zinc-800 px-3 py-1.5 text-zinc-300 hover:bg-zinc-900 disabled:opacity-40"
-                    >
-                      Next
-                    </button>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-mono font-semibold text-[#3A252D]">
+                      TRF-{t.id}
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-amber-700">
+                      {timeLeft(t.expires_at)}
+                    </span>
                   </div>
-                </div>
-              )}
-            </section>
-
-            {/* SEGERA KEDALUWARSA */}
-            <section className="rounded-2xl border border-zinc-800 bg-zinc-950/40 p-6">
-              <h2 className="font-display text-base font-semibold text-white">
-                Segera Kedaluwarsa
-              </h2>
-              <p className="mt-1 font-mono text-[11px] text-zinc-500">
-                pending · kurang dari 6 jam
-              </p>
-
-              {expiringSoon.length === 0 ? (
-                <div className="flex h-48 items-center justify-center text-sm text-zinc-500">
-                  tidak ada transfer mendesak
-                </div>
-              ) : (
-                <ul className="mt-5 flex flex-col gap-4">
-                  {expiringSoon.map((t) => (
-                    <li
-                      key={t.id}
-                      className="rounded-xl border border-zinc-800 bg-zinc-950/60 px-4 py-3"
-                    >
-                      <div className="flex items-center justify-between text-[13px]">
-                        <span className="font-semibold text-white">
-                          TRF-{t.id}
-                        </span>
-                        <span className="font-mono text-[11px] text-amber-300">
-                          {timeLeft(t.expires_at)}
-                        </span>
-                      </div>
-                      <div className="mt-1 truncate text-[12px] text-zinc-500">
-                        Tiket #{t.ticket_id} → {t.to_email}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-        </main>
-      </div>
-    </div>
+                  <div className="mt-1 truncate text-xs text-[#3A252D]/60">
+                    Tiket #{t.ticket_id} → {t.to_email}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </aside>
+      </section>
+    </main>
   );
 }

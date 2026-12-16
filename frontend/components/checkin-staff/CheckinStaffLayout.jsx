@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useAuth } from "../../lib/auth-context";
+import { ADMIN_FONT_VARIABLES } from "../admin/adminFonts";
 import CheckinStaffHeader from "./CheckinStaffHeader";
 import CheckinStaffSidebar from "./CheckinStaffSidebar";
 
@@ -24,23 +25,25 @@ export default function CheckinStaffLayout({ children }) {
 
   if (loading || !user || user.role !== "checkin_staff") {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0a0a0e] text-sm text-zinc-500">
+      <div
+        className={`${ADMIN_FONT_VARIABLES} admin-shell flex min-h-screen items-center justify-center bg-[#F7EEED] text-sm font-medium text-[#3A252D]/60`}
+      >
         Memuat sesi...
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen bg-[#0a0a0e] text-zinc-100">
+    <div
+      className={`${ADMIN_FONT_VARIABLES} admin-shell flex min-h-screen bg-[#F7EEED] text-[#3A252D] antialiased`}
+    >
       <CheckinStaffSidebar
         isOpen={mobileMenuOpen}
         onClose={() => setMobileMenuOpen(false)}
       />
-      <div className="min-w-0 flex-1">
-        <CheckinStaffHeader
-          onMenuClick={() => setMobileMenuOpen(true)}
-        />
-        {children}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <CheckinStaffHeader onMenuClick={() => setMobileMenuOpen(true)} />
+        <div className="flex-1">{children}</div>
       </div>
     </div>
   );

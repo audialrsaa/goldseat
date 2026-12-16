@@ -1,13 +1,17 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Search, Plus, Pencil, Trash2, X, Loader2, ImageIcon } from "lucide-react";
+import { ImageIcon, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 
 import { getToken } from "@/lib/api";
-
-// ============================================================
-// KONFIGURASI API
-// ============================================================
+import {
+  AdminAlert,
+  AdminBadge,
+  AdminModal,
+  AdminPageHeader,
+  AdminToggle,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000/api";
@@ -45,10 +49,6 @@ function extractArray(response) {
   return [];
 }
 
-// ============================================================
-// HELPERS
-// ============================================================
-
 const MONTHS_SHORT = [
   "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
   "Jul", "Ags", "Sep", "Okt", "Nov", "Des",
@@ -58,7 +58,9 @@ function formatShort(value) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return `${date.getDate().toString().padStart(2, "0")} ${MONTHS_SHORT[date.getMonth()]} ${date.getFullYear()}`;
+  return `${date.getDate().toString().padStart(2, "0")} ${
+    MONTHS_SHORT[date.getMonth()]
+  } ${date.getFullYear()}`;
 }
 
 function formatPeriod(startAt, endAt) {
@@ -89,35 +91,6 @@ function toDateInputValue(isoValue) {
   if (Number.isNaN(date.getTime())) return "";
   return date.toISOString().slice(0, 10);
 }
-
-// ============================================================
-// TOGGLE SWITCH
-// ============================================================
-
-function ToggleSwitch({ checked, onChange, disabled }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-[#0b0e14] focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed ${
-        checked ? "bg-emerald-500" : "bg-zinc-700"
-      }`}
-    >
-      <span
-        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform duration-200 ease-in-out ${
-          checked ? "translate-x-6" : "translate-x-1"
-        }`}
-      />
-    </button>
-  );
-}
-
-// ============================================================
-// MODAL TAMBAH / EDIT BANNER
-// ============================================================
 
 const EMPTY_FORM = {
   image: "",
@@ -188,190 +161,174 @@ function BannerModal({ open, onClose, onSubmit, initialData, saving }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-[#12151c] p-6 shadow-2xl">
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg font-semibold text-white">
-            {isEdit ? "Edit Banner" : "Tambah Banner"}
-          </h2>
+    <AdminModal
+      open={open}
+      onClose={onClose}
+      disabled={saving}
+      maxWidth="max-w-lg"
+      title={isEdit ? "Edit Banner" : "Tambah Banner"}
+      subtitle="Atur visual promosi beranda aplikasi dengan rasio 16:9."
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="text-zinc-400 hover:text-white transition-colors disabled:opacity-50"
+            className={adminClasses.btnSecondary}
           >
-            <X className="w-5 h-5" />
+            Batal
           </button>
-        </div>
+          <button
+            type="submit"
+            form="banner-form"
+            disabled={saving}
+            className={adminClasses.btnPrimary}
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {isEdit ? "Simpan Perubahan" : "Simpan Banner"}
+          </button>
+        </>
+      }
+    >
+      <form id="banner-form" onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className={adminClasses.label}>Gambar Banner</label>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Gambar Banner
-            </label>
-
-            {form.image ? (
-              <div className="relative rounded-xl overflow-hidden border border-zinc-700 aspect-video bg-[#0b0e14]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={form.image} alt="" className="w-full h-full object-cover" />
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-zinc-700 aspect-video bg-[#0b0e14] text-zinc-600">
-                <ImageIcon className="w-6 h-6" />
-                <span className="text-xs">Preview 16:9</span>
-              </div>
-            )}
-
-            <input
-              type="url"
-              value={form.image}
-              onChange={handleChange("image")}
-              placeholder="https://.../banner.jpg"
-              disabled={saving}
-              className="mt-2 w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-            />
-            <p className="mt-1 text-[11px] text-zinc-600">
-              Tempel URL gambar (rasio 16:9) — endpoint banner belum mendukung upload file
-              langsung, jadi gambar perlu di-hosting dulu (mis. lewat layanan penyimpanan yang
-              sudah dipakai di modul lain) lalu tempel URL-nya di sini.
-            </p>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Judul <span className="text-zinc-600">(opsional)</span>
-            </label>
-            <input
-              type="text"
-              value={form.title}
-              onChange={handleChange("title")}
-              placeholder="Presale Kartu Kredit BCA"
-              disabled={saving}
-              className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Tautan Tujuan <span className="text-zinc-600">(opsional)</span>
-            </label>
-            <input
-              type="text"
-              value={form.link_url}
-              onChange={handleChange("link_url")}
-              placeholder="/events/riize-world-tour-jakarta"
-              disabled={saving}
-              className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Urutan Tampil
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={form.sort_order}
-                onChange={handleChange("sort_order")}
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-              />
+          {form.image ? (
+            <div className="relative aspect-video overflow-hidden rounded-xl border border-[#3A252D]/15 bg-[#FDF7F7]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={form.image} alt="" className="h-full w-full object-cover" />
             </div>
-
-            <div className="flex items-end">
-              <div className="flex items-center justify-between w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2.5">
-                <span className="text-sm text-zinc-300">Status Aktif</span>
-                <ToggleSwitch
-                  checked={form.is_active}
-                  onChange={(v) => setForm((prev) => ({ ...prev, is_active: v }))}
-                  disabled={saving}
-                />
-              </div>
+          ) : (
+            <div className="flex aspect-video flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#3A252D]/20 bg-[#FDF7F7] text-[#3A252D]/45">
+              <ImageIcon className="h-6 w-6" />
+              <span className="text-xs font-medium">Preview 16:9</span>
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Jadwal Tayang{" "}
-              <span className="text-zinc-600">(kosongkan agar tayang terus)</span>
-            </label>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <span className="block text-[11px] text-zinc-500 mb-1">Mulai</span>
-                <input
-                  type="date"
-                  value={form.start_at}
-                  onChange={handleChange("start_at")}
-                  disabled={saving}
-                  className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50 [color-scheme:dark]"
-                />
-              </div>
-              <div>
-                <span className="block text-[11px] text-zinc-500 mb-1">Selesai</span>
-                <input
-                  type="date"
-                  value={form.end_at}
-                  onChange={handleChange("end_at")}
-                  disabled={saving}
-                  className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50 [color-scheme:dark]"
-                />
-              </div>
-            </div>
-          </div>
-
-          {error && (
-            <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-              {error}
-            </p>
           )}
 
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
+          <input
+            type="url"
+            value={form.image}
+            onChange={handleChange("image")}
+            placeholder="https://.../banner.jpg"
+            disabled={saving}
+            className={`${adminClasses.input} mt-2.5`}
+          />
+          <p className="mt-1.5 text-[11px] leading-relaxed text-[#3A252D]/55">
+            Tempel URL gambar (rasio 16:9) — endpoint banner belum mendukung upload file langsung, jadi gambar perlu di-hosting dulu lalu tempel URL-nya di sini.
+          </p>
+        </div>
+
+        <div>
+          <label className={adminClasses.label}>
+            Judul <span className="font-normal lowercase text-[#3A252D]/45">(opsional)</span>
+          </label>
+          <input
+            type="text"
+            value={form.title}
+            onChange={handleChange("title")}
+            placeholder="Presale Kartu Kredit BCA"
+            disabled={saving}
+            className={adminClasses.input}
+          />
+        </div>
+
+        <div>
+          <label className={adminClasses.label}>
+            Tautan Tujuan <span className="font-normal lowercase text-[#3A252D]/45">(opsional)</span>
+          </label>
+          <input
+            type="text"
+            value={form.link_url}
+            onChange={handleChange("link_url")}
+            placeholder="/events/riize-world-tour-jakarta"
+            disabled={saving}
+            className={adminClasses.input}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={adminClasses.label}>Urutan Tampil</label>
+            <input
+              type="number"
+              min="0"
+              value={form.sort_order}
+              onChange={handleChange("sort_order")}
               disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors disabled:opacity-50"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-sm font-semibold transition-colors disabled:opacity-60"
-            >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {isEdit ? "Simpan Perubahan" : "Simpan Banner"}
-            </button>
+              className={adminClasses.input}
+            />
           </div>
-        </form>
-      </div>
-    </div>
+
+          <div className="flex items-end">
+            <div className="flex h-10 w-full items-center justify-between rounded-xl border border-[#3A252D]/15 bg-[#FDF7F7] px-3.5">
+              <span className="text-sm font-medium text-[#3A252D]">Status Aktif</span>
+              <AdminToggle
+                checked={form.is_active}
+                onChange={(v) => setForm((prev) => ({ ...prev, is_active: v }))}
+                disabled={saving}
+                label="Status Aktif"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label className={adminClasses.label}>
+            Jadwal Tayang{" "}
+            <span className="font-normal lowercase text-[#3A252D]/45">
+              (kosongkan agar tayang terus)
+            </span>
+          </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <span className="mb-1 block text-[11px] font-medium text-[#3A252D]/60">
+                Mulai
+              </span>
+              <input
+                type="date"
+                value={form.start_at}
+                onChange={handleChange("start_at")}
+                disabled={saving}
+                className={adminClasses.input}
+              />
+            </div>
+            <div>
+              <span className="mb-1 block text-[11px] font-medium text-[#3A252D]/60">
+                Selesai
+              </span>
+              <input
+                type="date"
+                value={form.end_at}
+                onChange={handleChange("end_at")}
+                disabled={saving}
+                className={adminClasses.input}
+              />
+            </div>
+          </div>
+        </div>
+
+        {error && <AdminAlert type="error">{error}</AdminAlert>}
+      </form>
+    </AdminModal>
   );
 }
 
-// ============================================================
-// MODAL KONFIRMASI HAPUS
-// ============================================================
-
 function DeleteConfirmModal({ open, banner, onCancel, onConfirm, deleting }) {
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-[#12151c] p-6 shadow-2xl">
-        <h2 className="text-lg font-semibold text-white mb-2">Hapus Banner?</h2>
-        <p className="text-sm text-zinc-400 mb-5">
-          Banner{" "}
-          <span className="text-white font-medium">{banner?.title || `#${banner?.id}`}</span>{" "}
-          akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
-        </p>
-        <div className="flex items-center justify-end gap-3">
+    <AdminModal
+      open={open}
+      onClose={onCancel}
+      disabled={deleting}
+      maxWidth="max-w-sm"
+      title="Hapus Banner?"
+      footer={
+        <>
           <button
             type="button"
             onClick={onCancel}
             disabled={deleting}
-            className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors disabled:opacity-50"
+            className={adminClasses.btnSecondary}
           >
             Batal
           </button>
@@ -379,36 +336,36 @@ function DeleteConfirmModal({ open, banner, onCancel, onConfirm, deleting }) {
             type="button"
             onClick={onConfirm}
             disabled={deleting}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-500 hover:bg-red-400 text-white text-sm font-semibold transition-colors disabled:opacity-60"
+            className={adminClasses.btnDestructive}
           >
-            {deleting && <Loader2 className="w-4 h-4 animate-spin" />}
+            {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
             Hapus
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      <p className="text-sm leading-relaxed text-[#3A252D]/75">
+        Banner{" "}
+        <span className="font-semibold text-[#3A252D]">
+          {banner?.title || `#${banner?.id}`}
+        </span>{" "}
+        akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
+      </p>
+    </AdminModal>
   );
 }
-
-// ============================================================
-// SKELETON CARD
-// ============================================================
 
 function SkeletonCard() {
   return (
-    <div className="rounded-2xl border border-zinc-800/80 bg-[#12151c] overflow-hidden">
-      <div className="aspect-video bg-zinc-800 animate-pulse" />
-      <div className="p-4 space-y-2">
-        <div className="h-4 w-2/3 rounded bg-zinc-800 animate-pulse" />
-        <div className="h-3 w-1/2 rounded bg-zinc-800 animate-pulse" />
+    <div className={`${adminClasses.card} overflow-hidden`}>
+      <div className="aspect-video animate-pulse bg-[#FAE6E7]" />
+      <div className="space-y-2.5 p-4">
+        <div className="h-4 w-2/3 animate-pulse rounded bg-[#FAE6E7]" />
+        <div className="h-3 w-1/2 animate-pulse rounded bg-[#FAE6E7]/70" />
       </div>
     </div>
   );
 }
-
-// ============================================================
-// HALAMAN UTAMA
-// ============================================================
 
 export default function BannerManagementPage() {
   const [banners, setBanners] = useState([]);
@@ -425,9 +382,6 @@ export default function BannerManagementPage() {
 
   const [togglingId, setTogglingId] = useState(null);
 
-  // --------------------------------------------------------
-  // LOAD BANNERS
-  // --------------------------------------------------------
   const fetchBanners = useCallback(async () => {
     setLoading(true);
     setErrorMsg("");
@@ -449,9 +403,6 @@ export default function BannerManagementPage() {
     (b.title || "").toLowerCase().includes(search.toLowerCase())
   );
 
-  // --------------------------------------------------------
-  // ADD / EDIT
-  // --------------------------------------------------------
   const openAddModal = () => {
     setEditingBanner(null);
     setModalOpen(true);
@@ -493,9 +444,6 @@ export default function BannerManagementPage() {
     }
   };
 
-  // --------------------------------------------------------
-  // TOGGLE ACTIVE
-  // --------------------------------------------------------
   const handleToggleActive = async (banner, nextValue) => {
     setTogglingId(banner.id);
     const prev = banners;
@@ -515,14 +463,13 @@ export default function BannerManagementPage() {
     }
   };
 
-  // --------------------------------------------------------
-  // DELETE
-  // --------------------------------------------------------
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await apiFetch(`${BANNERS_ENDPOINT}/${deleteTarget.id}`, { method: "DELETE" });
+      await apiFetch(`${BANNERS_ENDPOINT}/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
       setBanners((prev) => prev.filter((b) => b.id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (err) {
@@ -534,138 +481,133 @@ export default function BannerManagementPage() {
   };
 
   return (
-    <div className="bg-[#0b0e14] text-white">
-      <div className="flex-1 flex flex-col">
-        {/* HEADER */}
-        <div className="flex justify-end border-b border-zinc-800/80 px-4 py-4 sm:px-8 sm:py-5">
-          <div className="relative w-full max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari event, order, atau user..."
-              className="w-full rounded-lg bg-[#12151c] border border-zinc-800 pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-            />
-          </div>
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Content Management"
+        title="Manajemen Banner"
+        description="Kelola banner promosi yang tampil pada beranda aplikasi mobile dan portal."
+        actions={
+          <button
+            type="button"
+            onClick={openAddModal}
+            className={adminClasses.btnPrimary}
+          >
+            <Plus className="h-4 w-4" />
+            <span>Tambah Banner</span>
+          </button>
+        }
+      />
+
+      {/* SEARCH */}
+      <section className={`${adminClasses.card} p-4`}>
+        <div className="relative w-full sm:max-w-sm">
+          <Search
+            size={16}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#3A252D]/40"
+          />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari judul banner..."
+            className={`${adminClasses.input} pl-10`}
+          />
         </div>
+      </section>
 
-        {/* CONTENT */}
-        <main className="flex-1 px-8 py-7">
-          <div className="flex items-start justify-between mb-6">
-            <div>
-              <h2 className="text-2xl font-bold text-white">Manajemen Banner</h2>
-              <p className="text-sm text-zinc-500 mt-1">
-                Banner promosi di beranda aplikasi mobile
-              </p>
+      {errorMsg && <AdminAlert type="error">{errorMsg}</AdminAlert>}
+
+      {/* GRID */}
+      <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        {loading && (
+          <>
+            <SkeletonCard />
+            <SkeletonCard />
+            <SkeletonCard />
+          </>
+        )}
+
+        {!loading && filteredBanners.length === 0 && (
+          <div
+            className={`${adminClasses.card} col-span-full flex flex-col items-center justify-center py-16 text-center`}
+          >
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FAE6E7] text-[#C65C7F]">
+              <ImageIcon size={22} />
             </div>
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-sm font-semibold px-4 py-2.5 transition-colors"
+            <p className="mt-3 text-sm font-semibold text-[#3A252D]">
+              {search ? "Banner tidak ditemukan" : "Belum ada banner"}
+            </p>
+            <p className="mt-1 text-xs text-[#3A252D]/55">
+              Tambahkan banner promosi pertama untuk mulai menayangkannya.
+            </p>
+          </div>
+        )}
+
+        {!loading &&
+          filteredBanners.map((banner) => (
+            <article
+              key={banner.id}
+              className={`${adminClasses.card} group relative overflow-hidden transition hover:border-[#3A252D]/20`}
             >
-              <Plus className="w-4 h-4" />
-              Tambah Banner
-            </button>
-          </div>
-
-          {errorMsg && (
-            <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-              {errorMsg}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {loading && (
-              <>
-                <SkeletonCard />
-                <SkeletonCard />
-                <SkeletonCard />
-              </>
-            )}
-
-            {!loading && filteredBanners.length === 0 && (
-              <div className="col-span-full py-16 text-center text-sm text-zinc-500 rounded-2xl border border-zinc-800/80 bg-[#12151c]">
-                {search ? "Banner tidak ditemukan." : "Belum ada banner."}
-              </div>
-            )}
-
-            {!loading &&
-              filteredBanners.map((banner) => (
-                <div
-                  key={banner.id}
-                  className="group relative rounded-2xl border border-zinc-800/80 bg-[#12151c] overflow-hidden"
-                >
-                  <div className="relative aspect-video bg-gradient-to-br from-violet-500/20 to-amber-400/20">
-                    {banner.image ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={banner.image}
-                        alt={banner.title || ""}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-zinc-700">
-                        <ImageIcon className="w-8 h-8" />
-                      </div>
-                    )}
-
-                    <div className="absolute top-2 right-2 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(banner)}
-                        className="flex items-center justify-center w-8 h-8 rounded-lg bg-black/60 backdrop-blur text-white hover:bg-black/80 transition-colors"
-                        title="Edit banner"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(banner)}
-                        className="flex items-center justify-center w-8 h-8 rounded-lg bg-black/60 backdrop-blur text-red-400 hover:bg-black/80 transition-colors"
-                        title="Hapus banner"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+              <div className="relative aspect-video bg-[#FAE6E7]/60">
+                {banner.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={banner.image}
+                    alt={banner.title || ""}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-[#C65C7F]/50">
+                    <ImageIcon className="h-8 w-8" />
                   </div>
+                )}
 
-                  <div className="p-4">
-                    <h3 className="text-sm font-semibold text-white truncate">
-                      {banner.title || `Banner #${banner.id}`}
-                    </h3>
-                    <p className="text-xs text-zinc-500 mt-1">
-                      Urutan #{banner.sort_order} · {formatPeriod(banner.start_at, banner.end_at)}
-                    </p>
-
-                    <div className="flex items-center justify-between mt-3">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
-                          banner.is_active
-                            ? "bg-emerald-500/15 text-emerald-400"
-                            : "bg-zinc-700/40 text-zinc-400"
-                        }`}
-                      >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            banner.is_active ? "bg-emerald-400" : "bg-zinc-500"
-                          }`}
-                        />
-                        {banner.is_active ? "Aktif" : "Nonaktif"}
-                      </span>
-
-                      <ToggleSwitch
-                        checked={banner.is_active}
-                        disabled={togglingId === banner.id}
-                        onChange={(next) => handleToggleActive(banner, next)}
-                      />
-                    </div>
-                  </div>
+                <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(banner)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#3A252D]/15 bg-white/95 text-[#3A252D] shadow-sm transition hover:bg-[#FAE6E7]"
+                    title="Edit banner"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(banner)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-rose-200 bg-white/95 text-rose-600 shadow-sm transition hover:bg-rose-50"
+                    title="Hapus banner"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-              ))}
-          </div>
-        </main>
-      </div>
+              </div>
+
+              <div className="p-4">
+                <h3 className="truncate text-sm font-semibold text-[#3A252D]">
+                  {banner.title || `Banner #${banner.id}`}
+                </h3>
+                <p className="mt-1 font-mono text-[11px] text-[#3A252D]/55">
+                  Urutan #{banner.sort_order} ·{" "}
+                  {formatPeriod(banner.start_at, banner.end_at)}
+                </p>
+
+                <div className="mt-4 flex items-center justify-between border-t border-[#3A252D]/8 pt-3">
+                  <AdminBadge tone={banner.is_active ? "success" : "neutral"} dot>
+                    {banner.is_active ? "Aktif" : "Nonaktif"}
+                  </AdminBadge>
+
+                  <AdminToggle
+                    checked={banner.is_active}
+                    disabled={togglingId === banner.id}
+                    onChange={(next) => handleToggleActive(banner, next)}
+                    label={`Aktifkan banner ${banner.title || banner.id}`}
+                  />
+                </div>
+              </div>
+            </article>
+          ))}
+      </section>
 
       <BannerModal
         open={modalOpen}
@@ -682,6 +624,6 @@ export default function BannerManagementPage() {
         onConfirm={handleDelete}
         deleting={deleting}
       />
-    </div>
+    </main>
   );
 }

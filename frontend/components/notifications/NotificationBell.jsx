@@ -41,43 +41,43 @@ const TYPE_ICONS = {
 };
 
 const THEMES = {
-  dark: {
+  admin: {
     triggerBase:
-      "relative flex h-9 w-9 items-center justify-center rounded-lg border transition",
+      "relative flex h-9 w-9 items-center justify-center rounded-xl border transition",
     triggerClosed:
-      "border-zinc-800 bg-zinc-950/60 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900 hover:text-white",
-    triggerOpen: "border-[#F191AC]/60 bg-[#F191AC]/10 text-[#F6A6BB]",
+      "border-[#3A252D]/12 bg-white text-[#3A252D]/75 hover:border-[#C65C7F]/40 hover:bg-[#FAE6E7]/60 hover:text-[#3A252D]",
+    triggerOpen: "border-[#C65C7F] bg-[#FAE6E7] text-[#9B4963]",
     badge:
-      "absolute -right-1.5 -top-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-[#F191AC] px-1 py-0.5 text-[10px] font-bold leading-none text-[#24151B] shadow-md",
+      "absolute -right-1.5 -top-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-[#3A252D] px-1 py-0.5 text-[10px] font-bold leading-none text-[#F7EEED] ring-2 ring-[#F7EEED]",
     panel:
-      "border border-zinc-800 bg-[#101016] text-zinc-100 shadow-2xl shadow-black/60",
-    head: "border-b border-zinc-800",
-    title: "text-white",
-    newChip: "bg-[#F191AC]/20 text-[#F6A6BB]",
+      "border border-[#3A252D]/12 bg-white text-[#3A252D] shadow-2xl shadow-[#3A252D]/15",
+    head: "border-b border-[#3A252D]/10 bg-[#FDF7F7]",
+    title: "text-[#3A252D]",
+    newChip: "bg-[#FAE6E7] text-[#9B4963] border border-[#F191AC]/40",
     refresh:
-      "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100",
+      "text-[#3A252D]/60 hover:bg-[#FAE6E7]/70 hover:text-[#3A252D]",
     markAll:
-      "border border-zinc-800 text-zinc-300 hover:border-[#F191AC]/40 hover:text-[#F6A6BB]",
-    divide: "divide-zinc-800/80",
-    skelItem: "border-zinc-800/60 bg-zinc-950/50",
-    skelBlock: "bg-zinc-800",
-    skelBlockSoft: "bg-zinc-800/70",
-    errorIcon: "text-rose-400",
-    errorText: "text-rose-300",
+      "border border-[#3A252D]/12 bg-white text-[#3A252D] hover:border-[#C65C7F]/40 hover:bg-[#FAE6E7]/50 hover:text-[#9B4963]",
+    divide: "divide-[#3A252D]/8",
+    skelItem: "border-[#3A252D]/10 bg-[#FDF7F7]",
+    skelBlock: "bg-[#FAE6E7]",
+    skelBlockSoft: "bg-[#FAE6E7]/70",
+    errorIcon: "text-rose-600",
+    errorText: "text-rose-700",
     retry:
-      "border-zinc-700 text-zinc-200 hover:bg-zinc-900",
-    emptyCircle: "border-zinc-800 bg-zinc-950 text-zinc-500",
-    emptyTitle: "text-zinc-300",
-    emptyDesc: "text-zinc-500",
-    itemRead: "bg-transparent hover:bg-zinc-900/50",
-    itemUnread: "bg-[#F191AC]/[0.06] hover:bg-[#F191AC]/[0.11]",
-    titleRead: "font-medium text-zinc-300",
-    titleUnread: "font-semibold text-white",
-    time: "text-zinc-500",
-    message: "text-zinc-400",
-    markRead: "text-[#F6A6BB] hover:bg-[#F191AC]/15",
-    footer: "border-t border-zinc-800 bg-zinc-950/70",
-    footerLink: "text-[#F6A6BB] hover:text-[#F191AC]",
+      "border-[#3A252D]/15 text-[#3A252D] hover:bg-[#FAE6E7]/50",
+    emptyCircle: "border-[#3A252D]/10 bg-[#FAE6E7]/60 text-[#C65C7F]",
+    emptyTitle: "text-[#3A252D]",
+    emptyDesc: "text-[#3A252D]/60",
+    itemRead: "bg-transparent hover:bg-[#F7EEED]/70",
+    itemUnread: "bg-[#FAE6E7]/45 hover:bg-[#FAE6E7]/75",
+    titleRead: "font-medium text-[#3A252D]/75",
+    titleUnread: "font-semibold text-[#3A252D]",
+    time: "text-[#3A252D]/50",
+    message: "text-[#3A252D]/70",
+    markRead: "text-[#9B4963] hover:bg-[#FAE6E7]",
+    footer: "border-t border-[#3A252D]/10 bg-[#FDF7F7]",
+    footerLink: "text-[#9B4963] hover:text-[#3A252D]",
   },
   light: {
     triggerBase:
@@ -117,9 +117,18 @@ const THEMES = {
   },
 };
 
-// Tema light dipakai untuk portal user; admin/role lain tetap dark seperti semula.
+// Tema light dipakai untuk portal user; admin/role lain memakai tema admin GoldSeat.
 const LIGHT_ICON_CLASS = "border-[#F4BBC9]/50 bg-[#FDF0F4] text-[#C2607A]";
 const LIGHT_CHIP_CLASS = "border-[#EFEAEB] bg-[#FAFAFA] text-[#8C8388]";
+
+const ADMIN_TYPE_BADGES = {
+  new_event: "border-[#F191AC]/45 bg-[#FAE6E7] text-[#9B4963]",
+  payment_success: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  ticket_issued: "border-[#3A252D]/15 bg-[#F7EEED] text-[#3A252D]",
+  event_reminder: "border-amber-200 bg-amber-50 text-amber-800",
+  event_cancelled: "border-rose-200 bg-rose-50 text-rose-800",
+  event_updated: "border-sky-200 bg-sky-50 text-sky-800",
+};
 
 export default function NotificationBell({ notificationsHref, variant }) {
   const { user } = useAuth();
@@ -134,9 +143,9 @@ export default function NotificationBell({ notificationsHref, variant }) {
   const [markingAll, setMarkingAll] = useState(false);
   const [busyId, setBusyId] = useState(null);
 
-  const resolvedVariant = variant || (user?.role === "user" ? "light" : "dark");
+  const resolvedVariant = variant || (user?.role === "user" ? "light" : "admin");
   const isLight = resolvedVariant === "light";
-  const t = THEMES[isLight ? "light" : "dark"];
+  const t = THEMES[isLight ? "light" : "admin"];
 
   const targetPageHref =
     notificationsHref || getNotificationsPagePath(user?.role);
@@ -432,8 +441,10 @@ export default function NotificationBell({ notificationsHref, variant }) {
                   NOTIFICATION_TYPE_META[item.type] ||
                   NOTIFICATION_TYPE_META.event_updated;
                 const Icon = TYPE_ICONS[item.type] || Bell;
-                const iconClass = isLight ? LIGHT_ICON_CLASS : meta.badgeClass;
-                const chipClass = isLight ? LIGHT_CHIP_CLASS : meta.badgeClass;
+                const adminBadge =
+                  ADMIN_TYPE_BADGES[item.type] || ADMIN_TYPE_BADGES.event_updated;
+                const iconClass = isLight ? LIGHT_ICON_CLASS : adminBadge;
+                const chipClass = isLight ? LIGHT_CHIP_CLASS : adminBadge;
 
                 return (
                   <div

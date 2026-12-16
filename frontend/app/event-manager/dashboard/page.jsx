@@ -1,11 +1,14 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
+import { CalendarCheck2, RotateCcw, Ticket, Wallet } from "lucide-react";
 
-// =========================================================
-// CONFIG
-// =========================================================
+import {
+  AdminAlert,
+  AdminPageHeader,
+  AdminStatCard,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000/api"
@@ -13,22 +16,13 @@ const API_BASE = (
   .replace(/\/+$/, "")
   .replace(/\/api$/i, "");
 
-// =========================================================
-// HELPERS
-// =========================================================
-
-// Ambil token JWT dari localStorage.
 function getToken() {
   if (typeof window === "undefined") return null;
-
   return localStorage.getItem("smencore_token");
 }
 
-// Request GET ke backend Flask.
 async function apiGet(path) {
   const token = getToken();
-
-  // Pastikan prefix /api tidak ditambahkan dua kali.
   const endpoint = path.startsWith("/api/")
     ? path
     : `/api${path.startsWith("/") ? path : `/${path}`}`;
@@ -36,25 +30,18 @@ async function apiGet(path) {
   const res = await fetch(`${API_BASE}${endpoint}`, {
     method: "GET",
     headers: {
-      ...(token
-        ? { Authorization: `Bearer ${token}` }
-        : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     cache: "no-store",
   });
 
   const body = await res.json().catch(() => ({}));
-
   if (!res.ok || body?.status === "error") {
-    throw new Error(
-      body?.message || `Gagal memuat ${path}`
-    );
+    throw new Error(body?.message || `Gagal memuat ${path}`);
   }
-
   return body?.data ?? null;
 }
 
-// Format rupiah.
 function formatRupiah(value) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -63,7 +50,6 @@ function formatRupiah(value) {
   }).format(Number(value) || 0);
 }
 
-// Format angka.
 function formatNumber(value) {
   return (Number(value) || 0).toLocaleString("id-ID");
 }
@@ -95,50 +81,6 @@ function formatChartDate(value) {
   });
 }
 
-// =========================================================
-// STAT CARD
-// =========================================================
-
-function StatCard({
-  label,
-  value,
-  trend,
-  trendUp,
-  loading,
-}) {
-  return (
-    <div className="rounded-2xl border border-white/10 bg-[#121016] p-5">
-      <p className="text-[11px] tracking-wide text-white/40">
-        {label}
-      </p>
-
-      {loading ? (
-        <div className="mt-3 h-8 w-24 animate-pulse rounded bg-white/10" />
-      ) : (
-        <p className="mt-2 text-3xl font-semibold text-white">
-          {value}
-        </p>
-      )}
-
-      {trend != null && !loading && (
-        <p
-          className={`mt-2 text-xs font-medium ${
-            trendUp
-              ? "text-emerald-400"
-              : "text-rose-400"
-          }`}
-        >
-          {trendUp ? "▲" : "▼"} {trend}
-        </p>
-      )}
-    </div>
-  );
-}
-
-// =========================================================
-// SALES TREND CHART
-// =========================================================
-
 function SalesTrendChart({ data, loading }) {
   const max = Math.max(1, ...data.map((item) => Number(item.tickets_sold) || 0));
   const chartWidth = 760;
@@ -155,13 +97,20 @@ function SalesTrendChart({ data, loading }) {
   const hasSales = data.some((item) => Number(item.tickets_sold) > 0);
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-[#121016] p-6">
-      <div className="mb-6 flex items-center justify-between">
-        <h3 className="text-sm font-medium text-white">
-          Tren Penjualan Tiket
-        </h3>
+    <div className={`${adminClasses.card} p-6`}>
+      <div className="mb-5 flex items-center justify-between border-b border-[#3A252D]/8 pb-4">
+        <div>
+          <h3 className="font-display text-base font-semibold text-[#3A252D]">
+            Tren Penjualan Tiket
+          </h3>
+          <p className="mt-0.5 text-xs text-[#3A252D]/55">
+            Jumlah tiket terjual harian pada rentang terpilih
+          </p>
+        </div>
 
-        <span className="text-xs text-white/40">Tiket per hari</span>
+        <span className="font-mono text-[11px] uppercase tracking-wider text-[#3A252D]/50">
+          Tiket / hari
+        </span>
       </div>
 
       {loading ? (
@@ -169,15 +118,13 @@ function SalesTrendChart({ data, loading }) {
           {Array.from({ length: 7 }).map((_, i) => (
             <div
               key={i}
-              className="flex-1 animate-pulse rounded-t-md bg-white/10"
-              style={{
-                height: `${40 + (i % 3) * 20}%`,
-              }}
+              className="flex-1 animate-pulse rounded-t-md bg-[#FAE6E7]"
+              style={{ height: `${40 + (i % 3) * 20}%` }}
             />
           ))}
         </div>
       ) : !hasSales ? (
-        <div className="flex h-64 items-center justify-center text-sm text-white/40">
+        <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-[#3A252D]/15 bg-[#FDF7F7] text-sm text-[#3A252D]/55">
           Belum ada penjualan pada rentang tanggal ini.
         </div>
       ) : (
@@ -198,12 +145,12 @@ function SalesTrendChart({ data, loading }) {
                     y1={y}
                     x2={chartWidth - right}
                     y2={y}
-                    stroke="rgba(255,255,255,0.08)"
+                    stroke="rgba(58,37,45,0.08)"
                   />
                   <text
                     x={left - 8}
                     y={y + 4}
-                    fill="rgba(255,255,255,0.45)"
+                    fill="rgba(58,37,45,0.5)"
                     fontSize="10"
                     textAnchor="end"
                   >
@@ -217,6 +164,7 @@ function SalesTrendChart({ data, loading }) {
               const height = (value / max) * plotHeight;
               const x = left + step * index + (step - barWidth) / 2;
               const y = top + plotHeight - height;
+              const isPeak = value === max && max > 0;
               return (
                 <g key={item.date || index}>
                   <rect
@@ -224,8 +172,8 @@ function SalesTrendChart({ data, loading }) {
                     y={y}
                     width={barWidth}
                     height={height}
-                    rx="4"
-                    fill="#d5a548"
+                    rx="6"
+                    fill={isPeak ? "#F191AC" : "#3A252D"}
                   >
                     <title>
                       {formatChartDate(item.date)}: {formatNumber(value)} tiket
@@ -235,7 +183,7 @@ function SalesTrendChart({ data, loading }) {
                     <text
                       x={x + barWidth / 2}
                       y={chartHeight - 14}
-                      fill="rgba(255,255,255,0.55)"
+                      fill="rgba(58,37,45,0.6)"
                       fontSize="10"
                       textAnchor="middle"
                     >
@@ -260,12 +208,12 @@ function CategoryComparisonChart({ data, loading }) {
   const hasSales = data.some((item) => Number(item.tickets_sold) > 0);
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-[#121016] p-6">
-      <div className="mb-6">
-        <h3 className="text-sm font-medium text-white">
+    <div className={`${adminClasses.card} p-6`}>
+      <div className="mb-5 border-b border-[#3A252D]/8 pb-4">
+        <h3 className="font-display text-base font-semibold text-[#3A252D]">
           Penjualan per Kategori Tiket
         </h3>
-        <p className="mt-1 text-xs text-white/40">
+        <p className="mt-0.5 text-xs text-[#3A252D]/55">
           Berdasarkan rentang tanggal yang dipilih
         </p>
       </div>
@@ -274,31 +222,33 @@ function CategoryComparisonChart({ data, loading }) {
         <div className="space-y-5" aria-label="Memuat kategori tiket">
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index}>
-              <div className="mb-2 h-3 w-1/3 animate-pulse rounded bg-white/10" />
-              <div className="h-2 animate-pulse rounded bg-white/10" />
+              <div className="mb-2 h-3 w-1/3 animate-pulse rounded bg-[#FAE6E7]" />
+              <div className="h-2 animate-pulse rounded bg-[#FAE6E7]" />
             </div>
           ))}
         </div>
       ) : data.length === 0 || !hasSales ? (
-        <div className="flex min-h-48 items-center justify-center text-center text-sm text-white/40">
+        <div className="flex min-h-48 items-center justify-center rounded-xl border border-dashed border-[#3A252D]/15 bg-[#FDF7F7] px-4 text-center text-sm text-[#3A252D]/55">
           Belum ada data kategori untuk rentang tanggal ini.
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-4">
           {data.map((item) => {
             const sold = Number(item.tickets_sold) || 0;
             const width = (sold / max) * 100;
             return (
               <div key={item.category_id}>
-                <div className="mb-2 flex items-center justify-between gap-3 text-xs">
-                  <span className="truncate text-white/70">{item.name || "Tanpa nama"}</span>
-                  <span className="shrink-0 text-white/50">
+                <div className="mb-1.5 flex items-center justify-between gap-3 text-xs">
+                  <span className="truncate font-semibold text-[#3A252D]">
+                    {item.name || "Tanpa nama"}
+                  </span>
+                  <span className="shrink-0 font-mono text-[#3A252D]/65">
                     {formatNumber(sold)} tiket
                   </span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-white/10">
+                <div className="h-2 overflow-hidden rounded-full bg-[#FAE6E7]">
                   <div
-                    className="h-full rounded-full bg-[#d5a548] transition-all"
+                    className="h-full rounded-full bg-[#C65C7F] transition-all"
                     style={{ width: `${width}%` }}
                     title={`${item.name}: ${formatNumber(sold)} tiket`}
                   />
@@ -311,10 +261,6 @@ function CategoryComparisonChart({ data, loading }) {
     </div>
   );
 }
-
-// =========================================================
-// DASHBOARD PAGE
-// =========================================================
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
@@ -350,14 +296,10 @@ export default function DashboardPage() {
               ? data.summary
               : {},
           salesTrend: Array.isArray(data?.sales_trend)
-            ? data.sales_trend.filter(
-                (item) => item && typeof item === "object"
-              )
+            ? data.sales_trend.filter((item) => item && typeof item === "object")
             : [],
           categorySales: Array.isArray(data?.category_sales)
-            ? data.category_sales.filter(
-                (item) => item && typeof item === "object"
-              )
+            ? data.category_sales.filter((item) => item && typeof item === "object")
             : [],
         });
         setEvents(
@@ -379,7 +321,6 @@ export default function DashboardPage() {
     }
 
     load();
-
     return () => {
       cancelled = true;
     };
@@ -389,31 +330,23 @@ export default function DashboardPage() {
   const salesTrend = dashboard?.salesTrend || [];
   const categorySales = dashboard?.categorySales || [];
 
-  // =======================================================
-  // RENDER
-  // =======================================================
-
   return (
-    <div className="bg-[#0b0a0f] text-white">
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Event Performance"
+        title="Dashboard"
+        description="Performa event, penjualan kategori tiket, dan pendapatan yang kamu kelola."
+      />
 
-      <main className="min-w-0 flex-1 overflow-y-auto px-8 py-8">
-
-        {/* PAGE HEADER */}
-        <div className="mb-8">
-          <p className="text-xs text-white/40">Event Manager / Dashboard</p>
-          <h1 className="mt-1 text-2xl font-semibold">Dashboard</h1>
-          <p className="mt-1 text-sm text-white/50">
-            Performa event yang kamu kelola
-          </p>
-        </div>
-
-        <div className="mb-6 grid grid-cols-1 gap-3 rounded-2xl border border-white/10 bg-[#121016] p-4 sm:grid-cols-3">
-          <label className="block text-xs text-white/50">
-            Event
+      {/* FILTERS */}
+      <section className={`${adminClasses.card} p-4 sm:p-5`}>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div>
+            <label className={adminClasses.label}>Event</label>
             <select
               value={eventId}
               onChange={(event) => setEventId(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#0b0a0f] px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+              className={`${adminClasses.select} w-full`}
             >
               <option value="">Semua event</option>
               {events.map((event) => (
@@ -422,80 +355,87 @@ export default function DashboardPage() {
                 </option>
               ))}
             </select>
-          </label>
-          <label className="block text-xs text-white/50">
-            Dari tanggal
+          </div>
+
+          <div>
+            <label className={adminClasses.label}>Dari Tanggal</label>
             <input
               type="date"
               value={startDate}
               max={endDate}
               onChange={(event) => setStartDate(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#0b0a0f] px-3 py-2.5 text-sm text-white [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+              className={adminClasses.input}
             />
-          </label>
-          <label className="block text-xs text-white/50">
-            Sampai tanggal
+          </div>
+
+          <div>
+            <label className={adminClasses.label}>Sampai Tanggal</label>
             <input
               type="date"
               value={endDate}
               min={startDate}
               max={formatInputDate(new Date())}
               onChange={(event) => setEndDate(event.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#0b0a0f] px-3 py-2.5 text-sm text-white [color-scheme:dark] focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+              className={adminClasses.input}
             />
-          </label>
+          </div>
         </div>
+      </section>
 
-        {/* ERROR MESSAGE */}
-        {error && (
-          <div
-            className="mb-6 flex flex-col gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300 sm:flex-row sm:items-center sm:justify-between"
-            role="alert"
-          >
-            <span>Gagal memuat data dashboard: {error}</span>
+      {error && (
+        <AdminAlert
+          type="error"
+          action={
             <button
               type="button"
               onClick={() => setRefreshKey((value) => value + 1)}
-              className="shrink-0 font-medium underline underline-offset-2"
+              className="rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
             >
               Coba lagi
             </button>
-          </div>
-        )}
+          }
+        >
+          Gagal memuat data dashboard: {error}
+        </AdminAlert>
+      )}
 
-        {/* STAT CARDS */}
-        <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard
-            label="PENDAPATAN BERSIH"
-            value={formatRupiah(summary.net_revenue)}
-            loading={loading}
-          />
+      {/* STAT CARDS */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <AdminStatCard
+          label="Pendapatan Bersih"
+          value={formatRupiah(summary.net_revenue)}
+          icon={Wallet}
+          tone="dark"
+          loading={loading}
+        />
+        <AdminStatCard
+          label="Event Aktif"
+          value={formatNumber(summary.active_events)}
+          icon={CalendarCheck2}
+          tone="success"
+          loading={loading}
+        />
+        <AdminStatCard
+          label="Tiket Terjual"
+          value={formatNumber(summary.tickets_sold)}
+          icon={Ticket}
+          tone="rose"
+          loading={loading}
+        />
+        <AdminStatCard
+          label="Refund Menunggu"
+          value={formatNumber(summary.pending_refunds)}
+          icon={RotateCcw}
+          tone="warning"
+          loading={loading}
+        />
+      </section>
 
-          <StatCard
-            label="EVENT AKTIF"
-            value={formatNumber(summary.active_events)}
-            loading={loading}
-          />
-
-          <StatCard
-            label="TIKET TERJUAL"
-            value={formatNumber(summary.tickets_sold)}
-            loading={loading}
-          />
-
-          <StatCard
-            label="REFUND MENUNGGU"
-            value={formatNumber(summary.pending_refunds)}
-            loading={loading}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
-          <SalesTrendChart data={salesTrend} loading={loading} />
-          <CategoryComparisonChart data={categorySales} loading={loading} />
-        </div>
-
-      </main>
-    </div>
+      {/* CHARTS */}
+      <section className="grid grid-cols-1 gap-5 lg:grid-cols-[1.4fr_1fr]">
+        <SalesTrendChart data={salesTrend} loading={loading} />
+        <CategoryComparisonChart data={categorySales} loading={loading} />
+      </section>
+    </main>
   );
 }

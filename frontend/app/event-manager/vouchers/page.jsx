@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Search, Plus, Pencil, Trash2, X, Loader2 } from "lucide-react";
+import { Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 
 import { getToken } from "@/lib/api";
-
-// ============================================================
-// KONFIGURASI API
-// ============================================================
+import {
+  AdminAlert,
+  AdminModal,
+  AdminPageHeader,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000/api";
@@ -16,7 +18,6 @@ const EVENTS_ENDPOINT = `${API_BASE_URL.replace(/\/$/, "")}/events`;
 
 async function apiFetch(url, options = {}) {
   const token = getToken();
-
   const res = await fetch(url, {
     ...options,
     headers: {
@@ -45,10 +46,6 @@ function extractArray(response) {
   if (Array.isArray(response?.data)) return response.data;
   return [];
 }
-
-// ============================================================
-// HELPERS
-// ============================================================
 
 const TYPE_META = {
   percentage: "Persentase",
@@ -116,10 +113,6 @@ function eventLabel(events, eventId) {
   return found ? found.title : "-";
 }
 
-// ============================================================
-// MODAL TAMBAH / EDIT VOUCHER
-// ============================================================
-
 const EMPTY_FORM = {
   event_id: "",
   code: "",
@@ -137,7 +130,6 @@ const EMPTY_FORM = {
 function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState("");
-
   const isEdit = Boolean(initialData);
 
   useEffect(() => {
@@ -180,8 +172,7 @@ function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) 
       return setError("Kuota minimal 1");
     if (!form.start_date || !form.end_date)
       return setError("Periode voucher wajib diisi");
-    if (!form.event_id)
-      return setError("Event wajib dipilih");
+    if (!form.event_id) return setError("Event wajib dipilih");
     if (form.end_date < form.start_date)
       return setError("Tanggal selesai tidak boleh sebelum tanggal mulai");
 
@@ -212,158 +203,145 @@ function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-800 bg-[#12151c] p-6 shadow-2xl">
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg font-semibold text-white">
-            {isEdit ? "Edit Voucher" : "Tambah Voucher"}
-          </h2>
+    <AdminModal
+      open={open}
+      onClose={onClose}
+      disabled={saving}
+      maxWidth="max-w-lg"
+      title={isEdit ? "Edit Voucher" : "Tambah Voucher"}
+      subtitle="Atur kode promo, nominal diskon, kuota, dan masa berlaku."
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="text-zinc-400 hover:text-white transition-colors disabled:opacity-50"
+            className={adminClasses.btnSecondary}
           >
-            <X className="w-5 h-5" />
+            Batal
           </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Kode Voucher
-              </label>
-              <input
-                type="text"
-                value={form.code}
-                onChange={handleChange("code")}
-                placeholder="SMENCORE10"
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white uppercase placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Tipe
-              </label>
-              <select
-                value={form.type}
-                onChange={handleChange("type")}
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-              >
-                <option value="percentage">Persentase</option>
-                <option value="fixed">Nominal Tetap</option>
-              </select>
-            </div>
-          </div>
-
+          <button
+            type="submit"
+            form="voucher-form"
+            disabled={saving}
+            className={adminClasses.btnPrimary}
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {isEdit ? "Simpan Perubahan" : "Tambah Voucher"}
+          </button>
+        </>
+      }
+    >
+      <form id="voucher-form" onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Event
-            </label>
-            <select
-              value={form.event_id}
-              onChange={handleChange("event_id")}
+            <label className={adminClasses.label}>Kode Voucher</label>
+            <input
+              type="text"
+              value={form.code}
+              onChange={handleChange("code")}
+              placeholder="SMENCORE10"
               disabled={saving}
-              className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
+              className={`${adminClasses.input} font-mono uppercase`}
+            />
+          </div>
+          <div>
+            <label className={adminClasses.label}>Tipe</label>
+            <select
+              value={form.type}
+              onChange={handleChange("type")}
+              disabled={saving}
+              className={`${adminClasses.select} w-full`}
             >
-              <option value="" disabled>
-                Pilih Event
-              </option>
-              {events.map((ev) => (
-                <option key={ev.id} value={ev.id}>
-                  {ev.title}
-                </option>
-              ))}
+              <option value="percentage">Persentase</option>
+              <option value="fixed">Nominal Tetap</option>
             </select>
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Status Voucher
-              </label>
-              <select
-                value={form.status}
-                onChange={handleChange("status")}
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60"
-              >
-                <option value="draft">Draft</option>
-                <option value="active">Aktif</option>
-                <option value="inactive">Nonaktif</option>
-              </select>
-            </div>
-            <label className="flex items-center gap-2 self-end pb-2 text-sm text-zinc-300">
-              <input
-                type="checkbox"
-                checked={form.allow_combination}
-                onChange={handleCheckbox("allow_combination")}
-                disabled={saving}
-                className="accent-amber-500"
-              />
-              Dapat dikombinasikan
+        <div>
+          <label className={adminClasses.label}>Event</label>
+          <select
+            value={form.event_id}
+            onChange={handleChange("event_id")}
+            disabled={saving}
+            className={`${adminClasses.select} w-full`}
+          >
+            <option value="" disabled>
+              Pilih Event
+            </option>
+            {events.map((ev) => (
+              <option key={ev.id} value={ev.id}>
+                {ev.title}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={adminClasses.label}>Status Voucher</label>
+            <select
+              value={form.status}
+              onChange={handleChange("status")}
+              disabled={saving}
+              className={`${adminClasses.select} w-full`}
+            >
+              <option value="draft">Draft</option>
+              <option value="active">Aktif</option>
+              <option value="inactive">Nonaktif</option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2.5 self-end pb-2 text-sm font-medium text-[#3A252D]">
+            <input
+              type="checkbox"
+              checked={form.allow_combination}
+              onChange={handleCheckbox("allow_combination")}
+              disabled={saving}
+              className="h-4 w-4 rounded accent-[#3A252D]"
+            />
+            Dapat dikombinasikan
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={adminClasses.label}>
+              {form.type === "percentage" ? "Diskon (%)" : "Diskon (Rp)"}
             </label>
+            <input
+              type="number"
+              min="0"
+              max={form.type === "percentage" ? 100 : undefined}
+              value={form.discount}
+              onChange={handleChange("discount")}
+              placeholder={form.type === "percentage" ? "10" : "50000"}
+              disabled={saving}
+              className={adminClasses.input}
+            />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          {form.type === "percentage" ? (
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                {form.type === "percentage" ? "Diskon (%)" : "Diskon (Rp)"}
+              <label className={adminClasses.label}>
+                Maks. Diskon (Rp){" "}
+                <span className="font-normal lowercase text-[#3A252D]/45">
+                  (opsional)
+                </span>
               </label>
               <input
                 type="number"
                 min="0"
-                max={form.type === "percentage" ? 100 : undefined}
-                value={form.discount}
-                onChange={handleChange("discount")}
-                placeholder={form.type === "percentage" ? "10" : "50000"}
+                value={form.max_discount}
+                onChange={handleChange("max_discount")}
+                placeholder="100000"
                 disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
+                className={adminClasses.input}
               />
             </div>
-
-            {form.type === "percentage" ? (
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                  Maks. Diskon (Rp){" "}
-                  <span className="text-zinc-600">(opsional)</span>
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={form.max_discount}
-                  onChange={handleChange("max_discount")}
-                  placeholder="100000"
-                  disabled={saving}
-                  className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-                />
-              </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                  Kuota
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={form.quota}
-                  onChange={handleChange("quota")}
-                  placeholder="500"
-                  disabled={saving}
-                  className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
-                />
-              </div>
-            )}
-          </div>
-
-          {form.type === "percentage" && (
+          ) : (
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Kuota
-              </label>
+              <label className={adminClasses.label}>Kuota</label>
               <input
                 type="number"
                 min="1"
@@ -371,103 +349,84 @@ function VoucherModal({ open, onClose, onSubmit, initialData, saving, events }) 
                 onChange={handleChange("quota")}
                 placeholder="500"
                 disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
+                className={adminClasses.input}
               />
             </div>
           )}
+        </div>
 
+        {form.type === "percentage" && (
           <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-              Minimal Transaksi (Rp)
-            </label>
+            <label className={adminClasses.label}>Kuota</label>
             <input
               type="number"
-              min="0"
-              value={form.min_transaction}
-              onChange={handleChange("min_transaction")}
-              placeholder="300000"
+              min="1"
+              value={form.quota}
+              onChange={handleChange("quota")}
+              placeholder="500"
               disabled={saving}
-              className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50"
+              className={adminClasses.input}
             />
           </div>
+        )}
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Tanggal Mulai
-              </label>
-              <input
-                type="date"
-                value={form.start_date}
-                onChange={handleChange("start_date")}
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50 [color-scheme:dark]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                Tanggal Selesai
-              </label>
-              <input
-                type="date"
-                value={form.end_date}
-                onChange={handleChange("end_date")}
-                disabled={saving}
-                className="w-full rounded-lg bg-[#0b0e14] border border-zinc-700 px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500/60 disabled:opacity-50 [color-scheme:dark]"
-              />
-            </div>
-          </div>
+        <div>
+          <label className={adminClasses.label}>Minimal Transaksi (Rp)</label>
+          <input
+            type="number"
+            min="0"
+            value={form.min_transaction}
+            onChange={handleChange("min_transaction")}
+            placeholder="300000"
+            disabled={saving}
+            className={adminClasses.input}
+          />
+        </div>
 
-          {error && (
-            <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-              {error}
-            </p>
-          )}
-
-          <div className="flex items-center justify-end gap-3 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={adminClasses.label}>Tanggal Mulai</label>
+            <input
+              type="date"
+              value={form.start_date}
+              onChange={handleChange("start_date")}
               disabled={saving}
-              className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors disabled:opacity-50"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-sm font-semibold transition-colors disabled:opacity-60"
-            >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              {isEdit ? "Simpan Perubahan" : "Tambah Voucher"}
-            </button>
+              className={adminClasses.input}
+            />
           </div>
-        </form>
-      </div>
-    </div>
+          <div>
+            <label className={adminClasses.label}>Tanggal Selesai</label>
+            <input
+              type="date"
+              value={form.end_date}
+              onChange={handleChange("end_date")}
+              disabled={saving}
+              className={adminClasses.input}
+            />
+          </div>
+        </div>
+
+        {error && <AdminAlert type="error">{error}</AdminAlert>}
+      </form>
+    </AdminModal>
   );
 }
 
-// ============================================================
-// MODAL KONFIRMASI HAPUS
-// ============================================================
-
 function DeleteConfirmModal({ open, voucher, onCancel, onConfirm, deleting }) {
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-[#12151c] p-6 shadow-2xl">
-        <h2 className="text-lg font-semibold text-white mb-2">Hapus Voucher?</h2>
-        <p className="text-sm text-zinc-400 mb-5">
-          Voucher <span className="text-white font-medium">{voucher?.code}</span>{" "}
-          akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
-        </p>
-        <div className="flex items-center justify-end gap-3">
+    <AdminModal
+      open={open}
+      onClose={onCancel}
+      disabled={deleting}
+      maxWidth="max-w-sm"
+      title="Hapus Voucher?"
+      footer={
+        <>
           <button
             type="button"
             onClick={onCancel}
             disabled={deleting}
-            className="px-4 py-2 text-sm font-medium text-zinc-300 hover:text-white transition-colors disabled:opacity-50"
+            className={adminClasses.btnSecondary}
           >
             Batal
           </button>
@@ -475,36 +434,36 @@ function DeleteConfirmModal({ open, voucher, onCancel, onConfirm, deleting }) {
             type="button"
             onClick={onConfirm}
             disabled={deleting}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-red-500 hover:bg-red-400 text-white text-sm font-semibold transition-colors disabled:opacity-60"
+            className={adminClasses.btnDestructive}
           >
-            {deleting && <Loader2 className="w-4 h-4 animate-spin" />}
+            {deleting && <Loader2 className="h-4 w-4 animate-spin" />}
             Hapus
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      <p className="text-sm leading-relaxed text-[#3A252D]/75">
+        Voucher{" "}
+        <span className="font-mono font-semibold text-[#3A252D]">
+          {voucher?.code}
+        </span>{" "}
+        akan dihapus secara permanen. Tindakan ini tidak dapat dibatalkan.
+      </p>
+    </AdminModal>
   );
 }
 
-// ============================================================
-// SKELETON ROW
-// ============================================================
-
 function SkeletonRow() {
   return (
-    <tr className="border-b border-zinc-800/60">
+    <tr className={adminClasses.tableRow}>
       {Array.from({ length: 9 }).map((_, i) => (
-        <td key={i} className="py-4 px-6">
-          <div className="h-4 w-20 rounded bg-zinc-800 animate-pulse" />
+        <td key={i} className="px-5 py-4">
+          <div className="h-4 w-20 animate-pulse rounded bg-[#FAE6E7]" />
         </td>
       ))}
     </tr>
   );
 }
-
-// ============================================================
-// HALAMAN UTAMA
-// ============================================================
 
 export default function VoucherManagementPage() {
   const [vouchers, setVouchers] = useState([]);
@@ -521,16 +480,15 @@ export default function VoucherManagementPage() {
   const [deleting, setDeleting] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(null);
 
-  // --------------------------------------------------------
-  // LOAD DATA
-  // --------------------------------------------------------
   const fetchData = useCallback(async () => {
     setLoading(true);
     setErrorMsg("");
     try {
       const [voucherRes, eventRes] = await Promise.all([
         apiFetch(`${VOUCHERS_ENDPOINT}/`, { method: "GET" }),
-        apiFetch(`${EVENTS_ENDPOINT}/`, { method: "GET" }).catch(() => ({ data: [] })),
+        apiFetch(`${EVENTS_ENDPOINT}/`, { method: "GET" }).catch(() => ({
+          data: [],
+        })),
       ]);
       setVouchers(extractArray(voucherRes));
       setEvents(extractArray(eventRes));
@@ -549,9 +507,6 @@ export default function VoucherManagementPage() {
     v.code?.toLowerCase().includes(search.toLowerCase())
   );
 
-  // --------------------------------------------------------
-  // ADD / EDIT
-  // --------------------------------------------------------
   const openAddModal = () => {
     setEditingVoucher(null);
     setModalOpen(true);
@@ -601,9 +556,9 @@ export default function VoucherManagementPage() {
         method: "PATCH",
         body: JSON.stringify({ status }),
       });
-      setVouchers((prev) => prev.map((item) => (
-        item.id === voucher.id ? res.data : item
-      )));
+      setVouchers((prev) =>
+        prev.map((item) => (item.id === voucher.id ? res.data : item))
+      );
     } catch (err) {
       setErrorMsg(err.message);
     } finally {
@@ -611,14 +566,13 @@ export default function VoucherManagementPage() {
     }
   };
 
-  // --------------------------------------------------------
-  // DELETE
-  // --------------------------------------------------------
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await apiFetch(`${VOUCHERS_ENDPOINT}/${deleteTarget.id}`, { method: "DELETE" });
+      await apiFetch(`${VOUCHERS_ENDPOINT}/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
       setVouchers((prev) => prev.filter((v) => v.id !== deleteTarget.id));
       setDeleteTarget(null);
     } catch (err) {
@@ -630,168 +584,143 @@ export default function VoucherManagementPage() {
   };
 
   return (
-    <div className="bg-[#0b0e14] text-white">
-      <div className="flex-1 flex flex-col">
-        {/* HEADER */}
-        <div className="flex justify-end border-b border-zinc-800/80 px-4 py-4 sm:px-8 sm:py-5">
-          <div className="relative w-full max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari event, order, atau user..."
-              className="w-full rounded-lg bg-[#12151c] border border-zinc-800 pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-            />
-          </div>
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Promotions & Discounts"
+        title="Manajemen Voucher"
+        description="Kode promo, potongan persentase, dan kuota diskon untuk event yang dikelola."
+        actions={
+          <button
+            type="button"
+            onClick={openAddModal}
+            className={adminClasses.btnPrimary}
+          >
+            <Plus className="h-4 w-4" />
+            <span>Tambah Voucher</span>
+          </button>
+        }
+      />
+
+      {/* SEARCH */}
+      <section className={`${adminClasses.card} p-4`}>
+        <div className="relative w-full sm:max-w-sm">
+          <Search
+            size={16}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#3A252D]/40"
+          />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari kode voucher..."
+            className={`${adminClasses.input} pl-10`}
+          />
         </div>
+      </section>
 
-        {/* CONTENT */}
-        <main className="flex-1 px-8 py-7">
-          <div className="flex items-start justify-between mb-6">
-            <div>
-              <h2 className="text-2xl font-bold text-white">Manajemen Voucher</h2>
-              <p className="text-sm text-zinc-500 mt-1">
-                Kode promo dan diskon untuk event yang dikelola
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-sm font-semibold px-4 py-2.5 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Tambah Voucher
-            </button>
-          </div>
+      {errorMsg && <AdminAlert type="error">{errorMsg}</AdminAlert>}
 
-          {errorMsg && (
-            <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
-              {errorMsg}
-            </div>
-          )}
+      {/* TABLE */}
+      <section className={`${adminClasses.card} overflow-hidden`}>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1000px] text-left text-sm">
+            <thead>
+              <tr className={adminClasses.tableHeaderRow}>
+                <th className="px-5 py-3.5">Kode</th>
+                <th className="px-5 py-3.5">Tipe</th>
+                <th className="px-5 py-3.5">Nilai</th>
+                <th className="px-5 py-3.5">Min. Transaksi</th>
+                <th className="px-5 py-3.5">Kuota</th>
+                <th className="px-5 py-3.5">Periode</th>
+                <th className="px-5 py-3.5">Event</th>
+                <th className="px-5 py-3.5">Status</th>
+                <th className="px-5 py-3.5">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading && (
+                <>
+                  <SkeletonRow />
+                  <SkeletonRow />
+                  <SkeletonRow />
+                </>
+              )}
 
-          <div className="rounded-2xl border border-zinc-800/80 bg-[#12151c] overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left min-w-[1000px]">
-                <thead>
-                  <tr className="border-b border-zinc-800/80">
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      KODE
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      TIPE
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      NILAI
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      MIN. TRANSAKSI
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      KUOTA
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      PERIODE
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      EVENT
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      STATUS
-                    </th>
-                    <th className="py-3.5 px-6 text-xs font-semibold tracking-wider text-zinc-500">
-                      AKSI
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading && (
-                    <>
-                      <SkeletonRow />
-                      <SkeletonRow />
-                      <SkeletonRow />
-                    </>
-                  )}
+              {!loading && filteredVouchers.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-sm text-[#3A252D]/55">
+                    {search ? "Voucher tidak ditemukan." : "Belum ada voucher."}
+                  </td>
+                </tr>
+              )}
 
-                  {!loading && filteredVouchers.length === 0 && (
-                    <tr>
-                      <td colSpan={9} className="py-10 text-center text-sm text-zinc-500">
-                        {search ? "Voucher tidak ditemukan." : "Belum ada voucher."}
-                      </td>
-                    </tr>
-                  )}
-
-                  {!loading &&
-                    filteredVouchers.map((voucher) => (
-                      <tr
-                        key={voucher.id}
-                        className="border-b border-zinc-800/60 last:border-b-0 hover:bg-white/[0.02] transition-colors"
+              {!loading &&
+                filteredVouchers.map((voucher) => (
+                  <tr key={voucher.id} className={adminClasses.tableRow}>
+                    <td className="px-5 py-4">
+                      <span className="inline-block rounded-lg border border-[#F191AC]/50 bg-[#FAE6E7] px-2.5 py-1 font-mono text-xs font-semibold text-[#9B4963]">
+                        {voucher.code}
+                      </span>
+                    </td>
+                    <td className="px-5 py-4 text-[#3A252D]/80">
+                      {TYPE_META[voucher.type] || voucher.type}
+                    </td>
+                    <td className="px-5 py-4 font-mono font-semibold text-[#3A252D]">
+                      {formatNilai(voucher)}
+                    </td>
+                    <td className="px-5 py-4 font-mono text-[#3A252D]/80 tabular-nums">
+                      {formatRupiah(voucher.min_transaction)}
+                    </td>
+                    <td className="px-5 py-4 font-mono font-medium text-[#3A252D]">
+                      {voucher.quota}
+                    </td>
+                    <td className="px-5 py-4 font-mono text-xs text-[#3A252D]/65">
+                      {formatPeriod(voucher.start_date, voucher.end_date)}
+                    </td>
+                    <td className="px-5 py-4 text-[#3A252D]/80">
+                      {eventLabel(events, voucher.event_id)}
+                    </td>
+                    <td className="px-5 py-4">
+                      <select
+                        value={voucher.status}
+                        onChange={(event) =>
+                          handleStatusChange(voucher, event.target.value)
+                        }
+                        disabled={updatingStatus === voucher.id}
+                        aria-label={`Status voucher ${voucher.code}`}
+                        className="h-8 rounded-lg border border-[#3A252D]/15 bg-white px-2.5 text-xs font-semibold text-[#3A252D] outline-none focus:border-[#C65C7F] disabled:opacity-50"
                       >
-                        <td className="py-4 px-6">
-                          <span className="inline-block rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-mono font-semibold text-amber-400">
-                            {voucher.code}
-                          </span>
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-300">
-                          {TYPE_META[voucher.type] || voucher.type}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-300">
-                          {formatNilai(voucher)}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-300">
-                          {formatRupiah(voucher.min_transaction)}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-300">
-                          {voucher.quota}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-400">
-                          {formatPeriod(voucher.start_date, voucher.end_date)}
-                        </td>
-                        <td className="py-4 px-6 text-sm text-zinc-300">
-                          {eventLabel(events, voucher.event_id)}
-                        </td>
-                        <td className="py-4 px-6">
-                          <select
-                            value={voucher.status}
-                            onChange={(event) => handleStatusChange(voucher, event.target.value)}
-                            disabled={updatingStatus === voucher.id}
-                            aria-label={`Status voucher ${voucher.code}`}
-                            className="rounded-md border border-zinc-700 bg-[#0b0e14] px-2 py-1 text-xs text-white disabled:opacity-50"
-                          >
-                            <option value="draft">Draft</option>
-                            <option value="active">Aktif</option>
-                            <option value="inactive">Nonaktif</option>
-                          </select>
-                        </td>
-                        <td className="py-4 px-6">
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(voucher)}
-                              className="flex items-center justify-center w-8 h-8 rounded-lg bg-zinc-800/80 text-zinc-300 hover:bg-zinc-700 hover:text-white transition-colors"
-                              title="Edit voucher"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(voucher)}
-                              className="flex items-center justify-center w-8 h-8 rounded-lg bg-zinc-800/80 text-zinc-300 hover:bg-red-500/20 hover:text-red-400 transition-colors"
-                              title="Hapus voucher"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </main>
-      </div>
+                        <option value="draft">Draft</option>
+                        <option value="active">Aktif</option>
+                        <option value="inactive">Nonaktif</option>
+                      </select>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(voucher)}
+                          className={adminClasses.btnIcon}
+                          title="Edit voucher"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(voucher)}
+                          className={adminClasses.btnIconDanger}
+                          title="Hapus voucher"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <VoucherModal
         open={modalOpen}
@@ -809,6 +738,6 @@ export default function VoucherManagementPage() {
         onConfirm={handleDelete}
         deleting={deleting}
       />
-    </div>
+    </main>
   );
 }

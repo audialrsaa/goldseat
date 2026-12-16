@@ -1,33 +1,35 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { getToken } from "@/lib/api";
 import {
-  Search,
-  ShoppingCart,
-  RefreshCw,
-  Eye,
-  X,
+  AlertCircle,
+  ArrowUpRight,
+  CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  CalendarDays,
-  UserRound,
-  Ticket,
-  CreditCard,
-  Receipt,
   Clock3,
-  CheckCircle2,
-  XCircle,
-  AlertCircle,
-  Package,
+  CreditCard,
+  Eye,
   Filter,
-  ArrowUpRight,
+  Package,
+  Receipt,
+  RefreshCw,
+  Search,
+  Ticket,
+  UserRound,
+  X,
+  XCircle,
 } from "lucide-react";
 
-// ============================================================
-// KONFIGURASI API
-// ============================================================
+import { getToken } from "@/lib/api";
+import {
+  AdminAlert,
+  AdminModal,
+  AdminPageHeader,
+  AdminStatCard,
+  adminClasses,
+} from "@/components/admin/AdminUI";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000/api"
@@ -37,20 +39,7 @@ const ORDERS_ENDPOINT = /\/api$/i.test(API_BASE)
   ? `${API_BASE}/orders`
   : `${API_BASE}/api/orders`;
 
-const ORDER_STATUSES = [
-  "pending",
-  "paid",
-  "expired",
-  "cancelled",
-  "refunded",
-  "partially_refunded",
-];
-
 const PAGE_SIZE = 8;
-
-// ============================================================
-// API REQUEST
-// ============================================================
 
 async function apiRequest(url, options = {}) {
   const token = getToken();
@@ -59,9 +48,7 @@ async function apiRequest(url, options = {}) {
     ...options,
     headers: {
       Accept: "application/json",
-      ...(options.body
-        ? { "Content-Type": "application/json" }
-        : {}),
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
@@ -81,10 +68,6 @@ async function apiRequest(url, options = {}) {
   return result;
 }
 
-// ============================================================
-// HELPER
-// ============================================================
-
 function formatCurrency(value) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -95,11 +78,8 @@ function formatCurrency(value) {
 
 function formatDate(value) {
   if (!value) return "-";
-
   const date = new Date(value);
-
   if (Number.isNaN(date.getTime())) return "-";
-
   return new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
     month: "short",
@@ -111,7 +91,6 @@ function formatDate(value) {
 
 function humanize(value) {
   if (!value) return "-";
-
   return String(value)
     .replaceAll("_", " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
@@ -130,19 +109,13 @@ function getPaymentStatus(order) {
   if (status) return String(status).toLowerCase();
 
   const orderStatus = getOrderStatus(order);
-
   if (
-    [
-      "paid",
-      "expired",
-      "cancelled",
-      "refunded",
-      "partially_refunded",
-    ].includes(orderStatus)
+    ["paid", "expired", "cancelled", "refunded", "partially_refunded"].includes(
+      orderStatus
+    )
   ) {
     return orderStatus;
   }
-
   return "pending";
 }
 
@@ -159,7 +132,6 @@ function getCustomer(order) {
 
 function getEventName(order) {
   const items = Array.isArray(order?.items) ? order.items : [];
-
   const names = [
     order?.event?.name,
     order?.event?.title,
@@ -183,24 +155,19 @@ function getOrderItems(order) {
   return [];
 }
 
-// ============================================================
-// STATUS BADGE
-// ============================================================
-
 function StatusBadge({ status }) {
   const normalized = String(status || "pending").toLowerCase();
 
   const styles = {
-    pending: "border-amber-500/20 bg-amber-500/10 text-amber-400",
-    paid: "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
-    expired: "border-zinc-500/20 bg-zinc-500/10 text-zinc-400",
-    cancelled: "border-rose-500/20 bg-rose-500/10 text-rose-400",
-    refunded: "border-sky-500/20 bg-sky-500/10 text-sky-400",
-    partially_refunded:
-      "border-violet-500/20 bg-violet-500/10 text-violet-400",
-    failed: "border-rose-500/20 bg-rose-500/10 text-rose-400",
-    unpaid: "border-amber-500/20 bg-amber-500/10 text-amber-400",
-    success: "border-emerald-500/20 bg-emerald-500/10 text-emerald-400",
+    pending: "border-amber-200 bg-amber-50 text-amber-800",
+    paid: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    expired: "border-[#3A252D]/15 bg-[#F7EEED] text-[#3A252D]/70",
+    cancelled: "border-rose-200 bg-rose-50 text-rose-800",
+    refunded: "border-[#F191AC]/50 bg-[#FAE6E7] text-[#9B4963]",
+    partially_refunded: "border-[#F191AC]/50 bg-[#FAE6E7] text-[#9B4963]",
+    failed: "border-rose-200 bg-rose-50 text-rose-800",
+    unpaid: "border-amber-200 bg-amber-50 text-amber-800",
+    success: "border-emerald-200 bg-emerald-50 text-emerald-800",
   };
 
   const icons = {
@@ -219,9 +186,8 @@ function StatusBadge({ status }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium ${
-        styles[normalized] ||
-        "border-zinc-700 bg-zinc-800 text-zinc-300"
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+        styles[normalized] || "border-[#3A252D]/15 bg-[#F7EEED] text-[#3A252D]/70"
       }`}
     >
       <Icon size={12} />
@@ -230,47 +196,16 @@ function StatusBadge({ status }) {
   );
 }
 
-// ============================================================
-// STAT CARD
-// ============================================================
-
-function StatCard({ icon: Icon, label, value, color }) {
-  return (
-    <div className="rounded-xl border border-zinc-800 bg-[#111218] p-4">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs text-zinc-500">{label}</span>
-        <span
-          className={`flex h-9 w-9 items-center justify-center rounded-lg ${color}`}
-        >
-          <Icon size={17} />
-        </span>
-      </div>
-
-      <p className="mt-3 text-2xl font-semibold tracking-tight text-white">
-        {value}
-      </p>
-    </div>
-  );
-}
-
-// ============================================================
-// DETAIL ROW
-// ============================================================
-
 function DetailRow({ label, value }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-zinc-800/80 py-3 last:border-0">
-      <span className="text-sm text-zinc-500">{label}</span>
-      <span className="max-w-[65%] break-words text-right text-sm font-medium text-zinc-200">
+    <div className="flex items-start justify-between gap-4 border-b border-[#3A252D]/8 py-2.5 last:border-0">
+      <span className="text-xs font-medium text-[#3A252D]/60">{label}</span>
+      <span className="max-w-[65%] break-words text-right text-sm font-semibold text-[#3A252D]">
         {value ?? "-"}
       </span>
     </div>
   );
 }
-
-// ============================================================
-// ORDER DETAIL MODAL
-// ============================================================
 
 function OrderDetailModal({ order, onClose }) {
   if (!order) return null;
@@ -292,228 +227,168 @@ function OrderDetailModal({ order, onClose }) {
   const total = Number(order.total ?? order.total_amount) || 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-6"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <AdminModal
+      open={Boolean(order)}
+      onClose={onClose}
+      maxWidth="max-w-3xl"
+      title={`Order #${order.order_number || order.id}`}
+      subtitle="Detail transaksi, metode pembayaran, dan rincian tiket."
+      footer={
+        <button type="button" onClick={onClose} className={adminClasses.btnSecondary}>
+          Tutup
+        </button>
+      }
     >
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#101116] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4 sm:px-6">
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#3A252D]/10 bg-[#FDF7F7] px-4 py-3">
           <div>
-            <p className="text-xs text-zinc-500">Order detail</p>
-            <h2 className="mt-1 text-lg font-semibold text-white">
-              #{order.order_number || order.id}
-            </h2>
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#3A252D]/55">
+              Order Status
+            </p>
+            <div className="mt-1.5">
+              <StatusBadge status={getOrderStatus(order)} />
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup detail"
-            className="rounded-lg p-2 text-zinc-400 transition hover:bg-zinc-800 hover:text-white"
-          >
-            <X size={19} />
-          </button>
+          <div>
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#3A252D]/55">
+              Payment Status
+            </p>
+            <div className="mt-1.5">
+              <StatusBadge status={getPaymentStatus(order)} />
+            </div>
+          </div>
         </div>
 
-        <div className="overflow-y-auto p-5 sm:p-6">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs text-zinc-500">Order status</p>
-              <div className="mt-2">
-                <StatusBadge status={getOrderStatus(order)} />
-              </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <section className="rounded-xl border border-[#3A252D]/10 bg-[#FDF7F7] p-4">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#3A252D]">
+              <UserRound size={15} className="text-[#C65C7F]" />
+              Customer & Event
             </div>
-
-            <div>
-              <p className="text-xs text-zinc-500">Payment status</p>
-              <div className="mt-2">
-                <StatusBadge status={getPaymentStatus(order)} />
-              </div>
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <section className="rounded-xl border border-zinc-800 bg-[#15161d] p-4">
-              <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-                <UserRound size={16} className="text-amber-400" />
-                Customer & Event
-              </div>
-
-              <DetailRow label="Customer" value={getCustomer(order)} />
-              <DetailRow label="Customer ID" value={order.user_id ?? "-"} />
-              <DetailRow label="Event" value={getEventName(order)} />
-              <DetailRow
-                label="Channel"
-                value={humanize(order.channel || "-")}
-              />
-            </section>
-
-            <section className="rounded-xl border border-zinc-800 bg-[#15161d] p-4">
-              <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
-                <CreditCard size={16} className="text-amber-400" />
-                Payment
-              </div>
-
-              <DetailRow
-                label="Payment method"
-                value={
-                  payment.payment_method ||
-                  payment.method ||
-                  order.payment_method ||
-                  "-"
-                }
-              />
-              <DetailRow
-                label="Payment status"
-                value={humanize(getPaymentStatus(order))}
-              />
-              <DetailRow
-                label="Payment reference"
-                value={
-                  payment.reference ||
-                  payment.transaction_id ||
-                  payment.order_id ||
-                  "-"
-                }
-              />
-              <DetailRow
-                label="Paid at"
-                value={formatDate(payment.paid_at || order.paid_at)}
-              />
-            </section>
-          </div>
-
-          <section className="mt-4 overflow-hidden rounded-xl border border-zinc-800">
-            <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-3">
-              <Ticket size={16} className="text-amber-400" />
-              <h3 className="text-sm font-semibold text-white">
-                Ticket details
-              </h3>
-            </div>
-
-            {items.length ? (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[540px] text-left text-sm">
-                  <thead className="bg-[#15161d] text-xs text-zinc-500">
-                    <tr>
-                      <th className="px-4 py-3 font-medium">Ticket</th>
-                      <th className="px-4 py-3 text-center font-medium">
-                        Quantity
-                      </th>
-                      <th className="px-4 py-3 text-right font-medium">
-                        Price
-                      </th>
-                      <th className="px-4 py-3 text-right font-medium">
-                        Subtotal
-                      </th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    {items.map((item, index) => {
-                      const price =
-                        Number(item.price ?? item.unit_price) || 0;
-                      const qty =
-                        Number(item.qty ?? item.quantity) || 0;
-
-                      return (
-                        <tr
-                          key={item.id ?? index}
-                          className="border-t border-zinc-800"
-                        >
-                          <td className="px-4 py-3 text-zinc-200">
-                            {item.ticket_category?.name ||
-                              item.ticket_name ||
-                              item.category_name ||
-                              item.name ||
-                              `Ticket Category #${item.ticket_category_id ?? "-"}`}
-                          </td>
-                          <td className="px-4 py-3 text-center text-zinc-300">
-                            {qty}
-                          </td>
-                          <td className="px-4 py-3 text-right text-zinc-300">
-                            {formatCurrency(price)}
-                          </td>
-                          <td className="px-4 py-3 text-right font-medium text-white">
-                            {formatCurrency(price * qty)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="px-4 py-8 text-center text-sm text-zinc-500">
-                Belum ada item tiket pada order ini.
-              </div>
-            )}
-
-            <div className="border-t border-zinc-800 bg-[#15161d] px-4 py-3 sm:px-5">
-              <DetailRow
-                label="Subtotal"
-                value={formatCurrency(subtotal)}
-              />
-              <DetailRow
-                label="Discount"
-                value={`-${formatCurrency(discount)}`}
-              />
-
-              <div className="flex items-center justify-between gap-4 pt-4">
-                <span className="text-sm font-semibold text-zinc-300">
-                  Total
-                </span>
-                <span className="text-xl font-bold text-amber-400">
-                  {formatCurrency(total)}
-                </span>
-              </div>
-            </div>
+            <DetailRow label="Customer" value={getCustomer(order)} />
+            <DetailRow label="Customer ID" value={order.user_id ?? "-"} />
+            <DetailRow label="Event" value={getEventName(order)} />
+            <DetailRow label="Channel" value={humanize(order.channel || "-")} />
           </section>
 
-          <section className="mt-4 rounded-xl border border-zinc-800 bg-[#15161d] p-4">
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
-              <CalendarDays size={16} className="text-amber-400" />
-              Timeline
+          <section className="rounded-xl border border-[#3A252D]/10 bg-[#FDF7F7] p-4">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#3A252D]">
+              <CreditCard size={15} className="text-[#C65C7F]" />
+              Payment
             </div>
-
             <DetailRow
-              label="Created at"
-              value={formatDate(order.created_at)}
+              label="Method"
+              value={
+                payment.payment_method ||
+                payment.method ||
+                order.payment_method ||
+                "-"
+              }
             />
             <DetailRow
-              label="Expired at"
-              value={formatDate(order.expired_at)}
+              label="Status"
+              value={humanize(getPaymentStatus(order))}
             />
             <DetailRow
-              label="Paid at"
+              label="Reference"
+              value={
+                payment.reference ||
+                payment.transaction_id ||
+                payment.order_id ||
+                "-"
+              }
+            />
+            <DetailRow
+              label="Paid At"
               value={formatDate(payment.paid_at || order.paid_at)}
             />
-
-            {order.notes && (
-              <DetailRow label="Notes" value={order.notes} />
-            )}
           </section>
         </div>
 
-        <div className="flex justify-end border-t border-zinc-800 px-5 py-4">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-zinc-700 px-4 py-2 text-sm font-medium text-zinc-200 transition hover:bg-zinc-800"
-          >
-            Tutup
-          </button>
-        </div>
+        <section className="overflow-hidden rounded-xl border border-[#3A252D]/10 bg-white">
+          <div className="flex items-center gap-2 border-b border-[#3A252D]/10 bg-[#FAE6E7]/45 px-4 py-3">
+            <Ticket size={15} className="text-[#C65C7F]" />
+            <h3 className="text-sm font-semibold text-[#3A252D]">Ticket Details</h3>
+          </div>
+
+          {items.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-left text-sm">
+                <thead className="border-b border-[#3A252D]/10 bg-[#FDF7F7] text-[11px] uppercase tracking-wider text-[#3A252D]/55">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Ticket</th>
+                    <th className="px-4 py-3 text-center font-semibold">Qty</th>
+                    <th className="px-4 py-3 text-right font-semibold">Price</th>
+                    <th className="px-4 py-3 text-right font-semibold">Subtotal</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {items.map((item, index) => {
+                    const price = Number(item.price ?? item.unit_price) || 0;
+                    const qty = Number(item.qty ?? item.quantity) || 0;
+
+                    return (
+                      <tr key={item.id ?? index} className={adminClasses.tableRow}>
+                        <td className="px-4 py-3 font-medium text-[#3A252D]">
+                          {item.ticket_category?.name ||
+                            item.ticket_name ||
+                            item.category_name ||
+                            item.name ||
+                            `Ticket Category #${item.ticket_category_id ?? "-"}`}
+                        </td>
+                        <td className="px-4 py-3 text-center font-mono text-[#3A252D]/80">
+                          {qty}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-[#3A252D]/80">
+                          {formatCurrency(price)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-semibold text-[#3A252D]">
+                          {formatCurrency(price * qty)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="px-4 py-8 text-center text-sm text-[#3A252D]/55">
+              Belum ada item tiket pada order ini.
+            </div>
+          )}
+
+          <div className="border-t border-[#3A252D]/10 bg-[#FDF7F7] px-4 py-3.5 sm:px-5">
+            <DetailRow label="Subtotal" value={formatCurrency(subtotal)} />
+            <DetailRow label="Discount" value={`-${formatCurrency(discount)}`} />
+
+            <div className="flex items-center justify-between gap-4 pt-3">
+              <span className="text-sm font-semibold text-[#3A252D]">Total</span>
+              <span className="font-display text-xl font-semibold text-[#C65C7F] tabular-nums">
+                {formatCurrency(total)}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-[#3A252D]/10 bg-[#FDF7F7] p-4">
+          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-[#3A252D]">
+            <CalendarDays size={15} className="text-[#C65C7F]" />
+            Timeline
+          </div>
+          <DetailRow label="Created At" value={formatDate(order.created_at)} />
+          <DetailRow label="Expired At" value={formatDate(order.expired_at)} />
+          <DetailRow
+            label="Paid At"
+            value={formatDate(payment.paid_at || order.paid_at)}
+          />
+          {order.notes && <DetailRow label="Notes" value={order.notes} />}
+        </section>
       </div>
-    </div>
+    </AdminModal>
   );
 }
-
-// ============================================================
-// HALAMAN ORDERS
-// ============================================================
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
@@ -526,16 +401,13 @@ export default function OrdersPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
 
-  // Ambil data order
   const fetchOrders = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
-
     setError("");
 
     try {
       const result = await apiRequest(ORDERS_ENDPOINT);
-
       const data = Array.isArray(result)
         ? result
         : Array.isArray(result.data)
@@ -543,7 +415,6 @@ export default function OrdersPage() {
           : Array.isArray(result.orders)
             ? result.orders
             : [];
-
       setOrders(data);
     } catch (err) {
       setError(err.message || "Gagal mengambil data order.");
@@ -557,61 +428,40 @@ export default function OrdersPage() {
     fetchOrders();
   }, [fetchOrders]);
 
-  // Statistik order
   const stats = useMemo(() => {
     return {
       total: orders.length,
-      pending: orders.filter(
-        (order) => getOrderStatus(order) === "pending"
-      ).length,
-      paid: orders.filter(
-        (order) => getOrderStatus(order) === "paid"
-      ).length,
+      pending: orders.filter((order) => getOrderStatus(order) === "pending").length,
+      paid: orders.filter((order) => getOrderStatus(order) === "paid").length,
       cancelled: orders.filter((order) =>
-        [
-          "cancelled",
-          "expired",
-          "refunded",
-          "partially_refunded",
-        ].includes(getOrderStatus(order))
+        ["cancelled", "expired", "refunded", "partially_refunded"].includes(
+          getOrderStatus(order)
+        )
       ).length,
     };
   }, [orders]);
 
-  // Pencarian dan filter
   const filteredOrders = useMemo(() => {
     const query = search.trim().toLowerCase();
     const now = new Date();
 
     return orders.filter((order) => {
       const status = getOrderStatus(order);
-
-      if (statusFilter !== "all" && status !== statusFilter) {
-        return false;
-      }
+      if (statusFilter !== "all" && status !== statusFilter) return false;
 
       if (dateFilter !== "all") {
-        const created = order.created_at
-          ? new Date(order.created_at)
-          : null;
-
-        if (!created || Number.isNaN(created.getTime())) {
-          return false;
-        }
+        const created = order.created_at ? new Date(order.created_at) : null;
+        if (!created || Number.isNaN(created.getTime())) return false;
 
         if (dateFilter === "today") {
-          if (created.toDateString() !== now.toDateString()) {
-            return false;
-          }
+          if (created.toDateString() !== now.toDateString()) return false;
         } else if (dateFilter === "7days") {
           const start = new Date(now);
           start.setDate(now.getDate() - 7);
-
           if (created < start || created > now) return false;
         } else if (dateFilter === "30days") {
           const start = new Date(now);
           start.setDate(now.getDate() - 30);
-
           if (created < start || created > now) return false;
         }
       }
@@ -632,13 +482,8 @@ export default function OrdersPage() {
     });
   }, [orders, search, statusFilter, dateFilter]);
 
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredOrders.length / PAGE_SIZE)
-  );
-
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-
   const visibleOrders = filteredOrders.slice(
     (currentPage - 1) * PAGE_SIZE,
     currentPage * PAGE_SIZE
@@ -648,24 +493,16 @@ export default function OrdersPage() {
     setPage(1);
   }, [search, statusFilter, dateFilter]);
 
-  // Ambil detail order
   async function openOrder(order) {
     setSelectedOrder(order);
-
     if (!order.id) return;
 
     try {
-      const result = await apiRequest(
-        `${ORDERS_ENDPOINT}/${order.id}`
-      );
-
+      const result = await apiRequest(`${ORDERS_ENDPOINT}/${order.id}`);
       const detail = result.data || result.order || result;
-
       if (detail && typeof detail === "object") {
         setSelectedOrder((current) =>
-          current?.id === order.id
-            ? { ...current, ...detail }
-            : current
+          current?.id === order.id ? { ...current, ...detail } : current
         );
       }
     } catch {
@@ -674,140 +511,93 @@ export default function OrdersPage() {
   }
 
   return (
-    <div className="bg-[#0b0c10] text-zinc-100">
-      <main className="min-w-0 flex-1">
-        {/* Top bar */}
-        <div className="flex justify-end border-b border-zinc-800 bg-[#0b0c10] px-5 py-4 md:px-8">
-          <div className="flex w-full items-center gap-2 rounded-lg border border-zinc-800 bg-[#121319] px-3 py-2.5 md:max-w-sm">
-            <Search
-              size={17}
-              className="shrink-0 text-zinc-500"
-            />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Cari order, customer, event..."
-              className="w-full bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-600"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label="Hapus pencarian"
-              >
-                <X
-                  size={15}
-                  className="text-zinc-500 hover:text-white"
-                />
-              </button>
-            )}
-          </div>
-        </div>
+    <main className={adminClasses.page}>
+      <AdminPageHeader
+        eyebrow="Transactions"
+        title="Monitoring Orders"
+        description="Pantau seluruh transaksi pemesanan tiket dan status pembayarannya secara real-time."
+        actions={
+          <button
+            type="button"
+            onClick={() => fetchOrders(true)}
+            disabled={refreshing || loading}
+            className={adminClasses.btnPrimary}
+          >
+            <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
+            <span>{refreshing ? "Memuat..." : "Refresh Data"}</span>
+          </button>
+        }
+      />
 
-        <div className="space-y-6 p-5 md:p-8">
-          {/* Heading */}
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-500/20 bg-amber-500/10">
-                <ShoppingCart
-                  size={20}
-                  className="text-amber-400"
-                />
-              </div>
-              <div>
-                <h2 className="text-2xl font-bold tracking-tight text-white">
-                  Monitoring Orders
-                </h2>
-                <p className="mt-1 text-sm text-zinc-500">
-                  Pantau seluruh transaksi dan status pesanan.
-                </p>
-              </div>
+      {/* STAT CARDS */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <AdminStatCard
+          icon={Receipt}
+          label="Total Orders"
+          value={stats.total}
+          tone="dark"
+          loading={loading}
+        />
+        <AdminStatCard
+          icon={Clock3}
+          label="Pending"
+          value={stats.pending}
+          tone="warning"
+          loading={loading}
+        />
+        <AdminStatCard
+          icon={CheckCircle2}
+          label="Paid"
+          value={stats.paid}
+          tone="success"
+          loading={loading}
+        />
+        <AdminStatCard
+          icon={XCircle}
+          label="Cancelled / Expired / Refunded"
+          value={stats.cancelled}
+          tone="danger"
+          loading={loading}
+        />
+      </section>
+
+      {/* FILTER */}
+      <section className={`${adminClasses.card} p-4 sm:p-5`}>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#3A252D]/60">
+              <Filter size={14} className="text-[#C65C7F]" />
+              <span>Filter & Pencarian</span>
             </div>
 
-            <button
-              type="button"
-              onClick={() => fetchOrders(true)}
-              disabled={refreshing || loading}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <RefreshCw
-                size={16}
-                className={refreshing ? "animate-spin" : ""}
-              />
-              {refreshing ? "Memuat..." : "Refresh Data"}
-            </button>
-          </div>
-
-          {/* Statistik */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              icon={Receipt}
-              label="Total Orders"
-              value={stats.total}
-              color="bg-amber-500/10 text-amber-400"
-            />
-            <StatCard
-              icon={Clock3}
-              label="Pending"
-              value={stats.pending}
-              color="bg-orange-500/10 text-orange-400"
-            />
-            <StatCard
-              icon={CheckCircle2}
-              label="Paid"
-              value={stats.paid}
-              color="bg-emerald-500/10 text-emerald-400"
-            />
-            <StatCard
-              icon={XCircle}
-              label="Cancelled / Expired / Refunded"
-              value={stats.cancelled}
-              color="bg-rose-500/10 text-rose-400"
-            />
-          </div>
-
-          {/* Filter */}
-          <section className="rounded-xl border border-zinc-800 bg-[#111218] p-4">
-            <div className="mb-3 flex items-center gap-2 text-sm font-medium text-zinc-300">
-              <Filter size={15} className="text-amber-400" />
-              Filter Orders
-            </div>
-
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-              <div className="flex flex-1 flex-wrap gap-2">
-                {[
-                  { label: "Semua", value: "all" },
-                  { label: "Pending", value: "pending" },
-                  { label: "Paid", value: "paid" },
-                  { label: "Expired", value: "expired" },
-                  { label: "Cancelled", value: "cancelled" },
-                  { label: "Refunded", value: "refunded" },
-                  {
-                    label: "Partially Refunded",
-                    value: "partially_refunded",
-                  },
-                ].map((item) => (
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <div className="relative w-full sm:w-72">
+                <Search
+                  size={16}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[#3A252D]/40"
+                />
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Cari order, customer, event..."
+                  className={`${adminClasses.input} pl-10 pr-9`}
+                />
+                {search && (
                   <button
                     type="button"
-                    key={item.value}
-                    onClick={() => setStatusFilter(item.value)}
-                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
-                      statusFilter === item.value
-                        ? "border-amber-500/40 bg-amber-500/10 text-amber-400"
-                        : "border-zinc-800 bg-[#15161d] text-zinc-400 hover:border-zinc-700 hover:text-white"
-                    }`}
+                    onClick={() => setSearch("")}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#3A252D]/45 hover:text-[#3A252D]"
                   >
-                    {item.label}
+                    <X size={14} />
                   </button>
-                ))}
+                )}
               </div>
 
               <select
                 value={dateFilter}
-                onChange={(event) =>
-                  setDateFilter(event.target.value)
-                }
-                className="rounded-lg border border-zinc-800 bg-[#15161d] px-3 py-2.5 text-sm text-zinc-300 outline-none focus:border-amber-500/50"
+                onChange={(event) => setDateFilter(event.target.value)}
+                className={adminClasses.select}
               >
                 <option value="all">Semua tanggal</option>
                 <option value="today">Hari ini</option>
@@ -815,269 +605,239 @@ export default function OrdersPage() {
                 <option value="30days">30 hari terakhir</option>
               </select>
             </div>
-          </section>
+          </div>
 
-          {/* Error */}
-          {error && (
-            <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-4">
-              <div className="flex items-start gap-3">
-                <AlertCircle
-                  size={19}
-                  className="mt-0.5 text-rose-400"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-rose-300">
-                    Gagal memuat data order
-                  </p>
-                  <p className="mt-1 break-words text-sm text-zinc-400">
-                    {error}
-                  </p>
-                  <p className="mt-2 break-all text-xs text-zinc-600">
-                    Endpoint: {ORDERS_ENDPOINT}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => fetchOrders()}
-                    className="mt-3 rounded-lg border border-rose-500/30 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/10"
-                  >
-                    Coba lagi
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
+          <div className="flex flex-wrap gap-2">
+            {[
+              { label: "Semua", value: "all" },
+              { label: "Pending", value: "pending" },
+              { label: "Paid", value: "paid" },
+              { label: "Expired", value: "expired" },
+              { label: "Cancelled", value: "cancelled" },
+              { label: "Refunded", value: "refunded" },
+              { label: "Partially Refunded", value: "partially_refunded" },
+            ].map((item) => (
+              <button
+                type="button"
+                key={item.value}
+                onClick={() => setStatusFilter(item.value)}
+                className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+                  statusFilter === item.value
+                    ? "border-[#3A252D] bg-[#3A252D] text-[#F7EEED]"
+                    : "border-[#3A252D]/12 bg-[#FDF7F7] text-[#3A252D]/70 hover:border-[#C65C7F]/40 hover:bg-[#FAE6E7]/60 hover:text-[#3A252D]"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
 
-          {/* Tabel orders */}
-          <section className="overflow-hidden rounded-xl border border-zinc-800 bg-[#111218]">
-            <div className="flex flex-col gap-2 border-b border-zinc-800 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-semibold text-white">
-                  Daftar Order
-                </h3>
-                <p className="mt-1 text-xs text-zinc-500">
-                  Informasi transaksi dari backend.
-                </p>
-              </div>
-              <span className="text-xs text-zinc-500">
-                {filteredOrders.length} order ditemukan
-              </span>
-            </div>
+      {error && (
+        <AdminAlert
+          type="error"
+          title="Gagal memuat data order"
+          action={
+            <button
+              type="button"
+              onClick={() => fetchOrders()}
+              className="rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+            >
+              Coba lagi
+            </button>
+          }
+        >
+          {error}
+        </AdminAlert>
+      )}
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1000px] text-left">
-                <thead className="border-b border-zinc-800 bg-[#15161d]">
-                  <tr className="text-[11px] uppercase tracking-wider text-zinc-500">
-                    <th className="px-5 py-4 font-semibold">
-                      Order ID
-                    </th>
-                    <th className="px-5 py-4 font-semibold">
-                      Customer
-                    </th>
-                    <th className="px-5 py-4 font-semibold">
-                      Event
-                    </th>
-                    <th className="px-5 py-4 text-right font-semibold">
-                      Total
-                    </th>
-                    <th className="px-5 py-4 font-semibold">
-                      Payment Status
-                    </th>
-                    <th className="px-5 py-4 font-semibold">
-                      Order Status
-                    </th>
-                    <th className="px-5 py-4 font-semibold">
-                      Created At
-                    </th>
-                    <th className="px-5 py-4 text-center font-semibold">
-                      Aksi
-                    </th>
+      {/* TABLE */}
+      <section className={`${adminClasses.card} overflow-hidden`}>
+        <div className="flex flex-col gap-2 border-b border-[#3A252D]/10 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#3A252D]">
+              Daftar Order
+            </h2>
+            <p className="mt-0.5 text-xs text-[#3A252D]/55">
+              Klik detail untuk melihat rincian tiket dan pembayaran.
+            </p>
+          </div>
+          <span className="font-mono text-xs font-medium text-[#3A252D]/60">
+            {filteredOrders.length} order ditemukan
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1000px] text-left">
+            <thead>
+              <tr className={adminClasses.tableHeaderRow}>
+                <th className="px-5 py-3.5">Order ID</th>
+                <th className="px-5 py-3.5">Customer</th>
+                <th className="px-5 py-3.5">Event</th>
+                <th className="px-5 py-3.5 text-right">Total</th>
+                <th className="px-5 py-3.5">Payment Status</th>
+                <th className="px-5 py-3.5">Order Status</th>
+                <th className="px-5 py-3.5">Created At</th>
+                <th className="px-5 py-3.5 text-center">Aksi</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {loading ? (
+                Array.from({ length: 5 }).map((_, index) => (
+                  <tr key={index} className={adminClasses.tableRow}>
+                    <td colSpan={8} className="px-5 py-4">
+                      <div className="h-5 animate-pulse rounded-lg bg-[#FAE6E7]/70" />
+                    </td>
                   </tr>
-                </thead>
+                ))
+              ) : visibleOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-16 text-center">
+                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FAE6E7] text-[#C65C7F]">
+                      <Package size={22} />
+                    </div>
+                    <p className="mt-3 text-sm font-semibold text-[#3A252D]">
+                      Tidak ada order ditemukan
+                    </p>
+                    <p className="mt-1 text-xs text-[#3A252D]/55">
+                      Coba ubah kata pencarian atau filter status.
+                    </p>
+                  </td>
+                </tr>
+              ) : (
+                visibleOrders.map((order) => {
+                  const customer = getCustomer(order);
+                  const items = getOrderItems(order);
 
-                <tbody className="divide-y divide-zinc-800/80">
-                  {loading ? (
-                    Array.from({ length: 5 }).map((_, index) => (
-                      <tr key={index}>
-                        {Array.from({ length: 8 }).map(
-                          (__, cell) => (
-                            <td
-                              key={cell}
-                              className="px-5 py-5"
-                            >
-                              <div className="h-4 animate-pulse rounded bg-zinc-800/80" />
-                            </td>
-                          )
-                        )}
-                      </tr>
-                    ))
-                  ) : visibleOrders.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="px-5 py-16 text-center">
-                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-zinc-800/70">
-                          <Package
-                            size={22}
-                            className="text-zinc-500"
-                          />
+                  return (
+                    <tr key={order.id} className={adminClasses.tableRow}>
+                      <td className="px-5 py-4">
+                        <div className="font-mono text-xs font-semibold text-[#9B4963]">
+                          #{order.order_number || order.id}
                         </div>
-                        <p className="mt-3 text-sm font-medium text-zinc-300">
-                          Tidak ada order ditemukan
-                        </p>
-                        <p className="mt-1 text-xs text-zinc-500">
-                          Coba ubah kata pencarian atau filter.
-                        </p>
+                        <div className="mt-0.5 font-mono text-[10px] text-[#3A252D]/45">
+                          ID: {order.id}
+                        </div>
                       </td>
-                    </tr>
-                  ) : (
-                    visibleOrders.map((order) => {
-                      const customer = getCustomer(order);
-                      const items = getOrderItems(order);
 
-                      return (
-                        <tr
-                          key={order.id}
-                          className="transition hover:bg-white/[0.02]"
-                        >
-                          <td className="px-5 py-4">
-                            <div className="font-mono text-xs font-semibold text-amber-400">
-                              #{order.order_number || order.id}
-                            </div>
-                            <div className="mt-1 text-[10px] text-zinc-600">
-                              ID: {order.id}
-                            </div>
-                          </td>
-
-                          <td className="px-5 py-4">
-                            <div className="flex items-center gap-2.5">
-                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-800 text-xs font-semibold text-zinc-300">
-                                {String(customer).charAt(0).toUpperCase()}
-                              </div>
-                              <div className="max-w-[160px]">
-                                <p className="truncate text-sm font-medium text-zinc-200">
-                                  {customer}
-                                </p>
-                                {order.customer?.email && (
-                                  <p className="mt-1 truncate text-[11px] text-zinc-500">
-                                    {order.customer.email}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                          </td>
-
-                          <td className="px-5 py-4">
-                            <div className="max-w-[180px] truncate text-sm text-zinc-300">
-                              {getEventName(order)}
-                            </div>
-                            {items.length > 0 && (
-                              <p className="mt-1 text-[11px] text-zinc-500">
-                                {items.length} jenis tiket
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FAE6E7] text-xs font-bold text-[#9B4963]">
+                            {String(customer).charAt(0).toUpperCase()}
+                          </div>
+                          <div className="max-w-[165px]">
+                            <p className="truncate text-sm font-semibold text-[#3A252D]">
+                              {customer}
+                            </p>
+                            {order.customer?.email && (
+                              <p className="mt-0.5 truncate text-[11px] text-[#3A252D]/55">
+                                {order.customer.email}
                               </p>
                             )}
-                          </td>
+                          </div>
+                        </div>
+                      </td>
 
-                          <td className="px-5 py-4 text-right">
-                            <span className="whitespace-nowrap text-sm font-semibold text-white">
-                              {formatCurrency(
-                                order.total ?? order.total_amount
-                              )}
-                            </span>
-                          </td>
+                      <td className="px-5 py-4">
+                        <div className="max-w-[190px] truncate text-sm font-medium text-[#3A252D]">
+                          {getEventName(order)}
+                        </div>
+                        {items.length > 0 && (
+                          <p className="mt-0.5 text-[11px] text-[#3A252D]/55">
+                            {items.length} jenis tiket
+                          </p>
+                        )}
+                      </td>
 
-                          <td className="px-5 py-4">
-                            <StatusBadge
-                              status={getPaymentStatus(order)}
-                            />
-                          </td>
+                      <td className="px-5 py-4 text-right">
+                        <span className="whitespace-nowrap font-mono text-sm font-semibold text-[#3A252D] tabular-nums">
+                          {formatCurrency(order.total ?? order.total_amount)}
+                        </span>
+                      </td>
 
-                          <td className="px-5 py-4">
-                            <StatusBadge
-                              status={getOrderStatus(order)}
-                            />
-                          </td>
+                      <td className="px-5 py-4">
+                        <StatusBadge status={getPaymentStatus(order)} />
+                      </td>
 
-                          <td className="px-5 py-4">
-                            <div className="whitespace-nowrap text-xs text-zinc-300">
-                              {formatDate(order.created_at)}
-                            </div>
-                          </td>
+                      <td className="px-5 py-4">
+                        <StatusBadge status={getOrderStatus(order)} />
+                      </td>
 
-                          <td className="px-5 py-4 text-center">
-                            <button
-                              type="button"
-                              onClick={() => openOrder(order)}
-                              title="Lihat detail order"
-                              className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-2 text-xs font-medium text-zinc-200 transition hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-400"
-                            >
-                              <Eye size={14} />
-                              Detail
-                              <ArrowUpRight size={13} />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                      <td className="px-5 py-4">
+                        <div className="whitespace-nowrap font-mono text-xs text-[#3A252D]/65">
+                          {formatDate(order.created_at)}
+                        </div>
+                      </td>
 
-            {/* Pagination */}
-            {!loading && filteredOrders.length > 0 && (
-              <div className="flex flex-col gap-3 border-t border-zinc-800 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-xs text-zinc-500">
-                  Menampilkan {(currentPage - 1) * PAGE_SIZE + 1}–
-                  {Math.min(
-                    currentPage * PAGE_SIZE,
-                    filteredOrders.length
-                  )}{" "}
-                  dari {filteredOrders.length} order
-                </p>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={currentPage <= 1}
-                    onClick={() =>
-                      setPage((current) => Math.max(1, current - 1))
-                    }
-                    className="flex items-center gap-1 rounded-lg border border-zinc-800 px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-30"
-                  >
-                    <ChevronLeft size={15} />
-                    Sebelumnya
-                  </button>
-
-                  <span className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-400">
-                    {currentPage} / {totalPages}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={currentPage >= totalPages}
-                    onClick={() =>
-                      setPage((current) =>
-                        Math.min(totalPages, current + 1)
-                      )
-                    }
-                    className="flex items-center gap-1 rounded-lg border border-zinc-800 px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-30"
-                  >
-                    Berikutnya
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-              </div>
-            )}
-          </section>
-
-          <p className="text-center text-[11px] text-zinc-600">
-            SMEncore Admin Console · Order monitoring
-          </p>
+                      <td className="px-5 py-4 text-center">
+                        <button
+                          type="button"
+                          onClick={() => openOrder(order)}
+                          title="Lihat detail order"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#3A252D]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#3A252D] transition hover:border-[#C65C7F]/50 hover:bg-[#FAE6E7]/60 hover:text-[#9B4963]"
+                        >
+                          <Eye size={13} />
+                          <span>Detail</span>
+                          <ArrowUpRight size={12} />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-      </main>
+
+        {/* PAGINATION */}
+        {!loading && filteredOrders.length > 0 && (
+          <div className="flex flex-col gap-3 border-t border-[#3A252D]/10 bg-[#FDF7F7] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-[#3A252D]/60">
+              Menampilkan{" "}
+              <span className="font-semibold text-[#3A252D]">
+                {(currentPage - 1) * PAGE_SIZE + 1}–
+                {Math.min(currentPage * PAGE_SIZE, filteredOrders.length)}
+              </span>{" "}
+              dari <span className="font-semibold text-[#3A252D]">{filteredOrders.length}</span> order
+            </p>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#3A252D]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#3A252D] transition hover:bg-[#FAE6E7] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <ChevronLeft size={14} />
+                Sebelumnya
+              </button>
+
+              <span className="rounded-lg border border-[#F191AC]/50 bg-[#FAE6E7] px-3 py-1.5 font-mono text-xs font-semibold text-[#9B4963]">
+                {currentPage} / {totalPages}
+              </span>
+
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() =>
+                  setPage((current) => Math.min(totalPages, current + 1))
+                }
+                className="inline-flex items-center gap-1 rounded-lg border border-[#3A252D]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#3A252D] transition hover:bg-[#FAE6E7] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Berikutnya
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
 
       <OrderDetailModal
         order={selectedOrder}
         onClose={() => setSelectedOrder(null)}
       />
-    </div>
+    </main>
   );
 }
