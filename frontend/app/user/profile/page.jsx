@@ -4,8 +4,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Bell,
   ChevronRight,
+  HelpCircle,
+  Info,
   Lock,
   LogOut,
   ShoppingBag,
@@ -51,11 +52,22 @@ const MENU_SECTIONS = [
         icon: Ticket,
         href: "/user/tickets",
       },
+    ],
+  },
+  {
+    title: "Bantuan",
+    items: [
       {
-        label: "Notifikasi",
-        desc: "Update konser, pembayaran, dan tiket",
-        icon: Bell,
-        href: "/user/notifications",
+        label: "FAQ",
+        desc: "Pertanyaan yang sering diajukan",
+        icon: HelpCircle,
+        href: "/user/profile/help",
+      },
+      {
+        label: "Tentang Aplikasi",
+        desc: "Tentang smEncore",
+        icon: Info,
+        href: "/user/profile/about",
       },
     ],
   },
@@ -73,7 +85,6 @@ function resolvePhoto(raw) {
 
 function Avatar({ src, initials }) {
   const [failed, setFailed] = useState(false);
-
   useEffect(() => {
     setFailed(false);
   }, [src]);
@@ -85,7 +96,6 @@ function Avatar({ src, initials }) {
       </div>
     );
   }
-
   return (
     <img
       src={src}
@@ -98,9 +108,11 @@ function Avatar({ src, initials }) {
 
 function MenuRow({ item }) {
   const Icon = item.icon;
-
-  const content = (
-    <>
+  return (
+    <Link
+      href={item.href}
+      className="flex items-center gap-3.5 px-4 py-3.5 transition hover:bg-[#FDF7F9]"
+    >
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FDF0F4] text-[#C2607A]">
         <Icon size={18} />
       </span>
@@ -112,33 +124,7 @@ function MenuRow({ item }) {
           {item.desc}
         </span>
       </span>
-      {item.href ? (
-        <ChevronRight size={18} className="shrink-0 text-[#A1A1AA]" />
-      ) : (
-        <span className="shrink-0 rounded-full bg-[#F3F4F6] px-2.5 py-0.5 text-[11px] font-medium text-[#8C8388]">
-          Segera hadir
-        </span>
-      )}
-    </>
-  );
-
-  if (!item.href) {
-    return (
-      <div
-        aria-disabled="true"
-        className="flex items-center gap-3.5 px-4 py-3.5 opacity-70"
-      >
-        {content}
-      </div>
-    );
-  }
-
-  return (
-    <Link
-      href={item.href}
-      className="flex items-center gap-3.5 px-4 py-3.5 transition hover:bg-[#FDF7F9]"
-    >
-      {content}
+      <ChevronRight size={18} className="shrink-0 text-[#A1A1AA]" />
     </Link>
   );
 }

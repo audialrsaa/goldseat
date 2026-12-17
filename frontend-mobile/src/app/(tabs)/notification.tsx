@@ -91,13 +91,9 @@ export default function NotificationScreen() {
   const loadNotifications = useCallback(
     async (opts?: { page?: number; refresh?: boolean; append?: boolean }) => {
       const targetPage = opts?.page ?? 1;
-      if (opts?.refresh) {
-        setIsRefreshing(true);
-      } else if (opts?.append) {
-        setIsLoadingMore(true);
-      } else {
-        setIsLoading(true);
-      }
+      if (opts?.refresh) setIsRefreshing(true);
+      else if (opts?.append) setIsLoadingMore(true);
+      else setIsLoading(true);
       setErrorMsg(null);
 
       try {
@@ -112,7 +108,9 @@ export default function NotificationScreen() {
         if (opts?.append) {
           setNotifications((prev) => {
             const seen = new Set(prev.map((item) => item.id));
-            const next = result.notifications.filter((item) => !seen.has(item.id));
+            const next = result.notifications.filter(
+              (item) => !seen.has(item.id)
+            );
             return [...prev, ...next];
           });
         } else {
@@ -144,14 +142,14 @@ export default function NotificationScreen() {
         );
         setUnreadCount(res.unreadCount);
       } catch (err: any) {
-        setErrorMsg(err?.message || "Gagal menandai notifikasi sebagai dibaca.");
+        setErrorMsg(
+          err?.message || "Gagal menandai notifikasi sebagai dibaca."
+        );
       }
     }
 
     const href = resolveMobileNotificationHref(item);
-    if (href) {
-      router.push(href);
-    }
+    if (href) router.push(href);
   };
 
   const handleMarkSingleRead = async (item: BackendNotification) => {
@@ -276,7 +274,11 @@ export default function NotificationScreen() {
           {errorMsg && (
             <View style={styles.errorCard}>
               <View style={styles.errorTextRow}>
-                <Ionicons name="alert-circle-outline" size={18} color={COLORS.danger} />
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color={COLORS.danger}
+                />
                 <Text style={styles.errorText}>{errorMsg}</Text>
               </View>
               <TouchableOpacity
@@ -299,7 +301,8 @@ export default function NotificationScreen() {
               </View>
               <Text style={styles.emptyTitle}>No Notifications Yet</Text>
               <Text style={styles.emptySubtitle}>
-                We&apos;ll notify you when there are new events, payment confirmations, or ticket updates.
+                We'll notify you when there are new events, payment
+                confirmations, or ticket updates.
               </Text>
               <TouchableOpacity
                 style={styles.exploreBtn}
@@ -556,10 +559,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: COLORS.primaryDark,
   },
-  deleteBtn: {
-    padding: 4,
-    marginLeft: "auto",
-  },
+  deleteBtn: { padding: 4, marginLeft: "auto" },
   unreadDot: {
     width: 10,
     height: 10,
@@ -578,11 +578,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     marginTop: 4,
   },
-  loadMoreText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: COLORS.primaryDark,
-  },
+  loadMoreText: { fontSize: 13, fontWeight: "600", color: COLORS.primaryDark },
   emptyContainer: {
     flex: 1,
     alignItems: "center",

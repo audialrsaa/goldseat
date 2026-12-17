@@ -12,7 +12,7 @@ import {
 const COLORS = {
   primary: "#F191AC",
   primaryDark: "#C2607A",
-  textMuted: "#8C8388", // Abu-abu netral
+  textMuted: "#8C8388",
   white: "#FFFFFF",
 };
 
@@ -42,12 +42,12 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: COLORS.primary, // Tetap Pink saat aktif
+        tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textMuted,
         tabBarStyle: {
-          backgroundColor: COLORS.white, // Putih bersih
+          backgroundColor: COLORS.white,
           borderTopWidth: 1,
-          borderTopColor: "#EFEAEB", // Garis abu-abu tipis
+          borderTopColor: "#EFEAEB",
           height: Platform.OS === "ios" ? 88 : 68,
           paddingBottom: Platform.OS === "ios" ? 28 : 10,
           paddingTop: 8,
@@ -66,7 +66,11 @@ export default function TabsLayout() {
         options={{
           title: "Home",
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? "home" : "home-outline"} size={size} color={color} />
+            <Ionicons
+              name={focused ? "home" : "home-outline"}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
@@ -75,11 +79,14 @@ export default function TabsLayout() {
         options={{
           title: "My Tickets",
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? "ticket" : "ticket-outline"} size={size} color={color} />
+            <Ionicons
+              name={focused ? "ticket" : "ticket-outline"}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
-      {/* FLOATING EXPLORE TAB (TETAP PINK GRADIENT) */}
       <Tabs.Screen
         name="explore"
         options={{
@@ -110,7 +117,11 @@ export default function TabsLayout() {
             fontWeight: "700",
           },
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? "notifications" : "notifications-outline"} size={size} color={color} />
+            <Ionicons
+              name={focused ? "notifications" : "notifications-outline"}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
@@ -119,18 +130,14 @@ export default function TabsLayout() {
         options={{
           title: "Profile",
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? "person" : "person-outline"} size={size} color={color} />
+            <Ionicons
+              name={focused ? "person" : "person-outline"}
+              size={size}
+              color={color}
+            />
           ),
         }}
       />
-      <Tabs.Screen name="profile/edit" options={{ href: null }} />
-      <Tabs.Screen name="profile/help" options={{ href: null }} />
-      <Tabs.Screen name="profile/payment" options={{ href: null }} />
-      <Tabs.Screen name="profile/language" options={{ href: null }} />
-      <Tabs.Screen name="profile/theme" options={{ href: null }} />
-      <Tabs.Screen name="profile/about" options={{ href: null }} />
-      <Tabs.Screen name="profile/privacy" options={{ href: null }} />
-      <Tabs.Screen name="profile/change-password" options={{ href: null }} />
     </Tabs>
   );
 }

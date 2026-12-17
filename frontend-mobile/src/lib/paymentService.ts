@@ -1,11 +1,14 @@
+// src/lib/paymentService.ts
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ENDPOINTS } from "./api";
 
 export type PaymentSession = {
   snapToken: string | null;
   redirectUrl: string | null;
-  paymentId: number;
+  paymentId: number | null;
   freeOrder: boolean;
+  pending: boolean;
+  message: string;
 };
 
 export async function createPayment(orderId: number): Promise<PaymentSession> {
@@ -22,14 +25,33 @@ export async function createPayment(orderId: number): Promise<PaymentSession> {
   });
 
   const json = await res.json().catch(() => null);
+
+  // 202 = pending / sedang direkonsiliasi → BUKAN error
+  if (res.status === 202) {
+    return {
+      snapToken: null,
+      redirectUrl: null,
+      paymentId: json?.data?.payment?.id ?? null,
+      freeOrder: false,
+      pending: true,
+      message:
+        json?.message ||
+        "Sesi pembayaran sedang direkonsiliasi. Mohon tunggu...",
+    };
+  }
+
   if (!res.ok || json?.status !== "success") {
     throw new Error(json?.message ?? `Gagal membuat pembayaran (${res.status})`);
   }
 
+  const data = json.data || {};
+
   return {
-    snapToken: json.data.snap_token ?? null,
-    redirectUrl: json.data.redirect_url ?? null,
-    paymentId: json.data.payment.id,
-    freeOrder: json.data.free_order === true,
+    snapToken: data.snap_token ?? null,
+    redirectUrl: data.redirect_url ?? null,
+    paymentId: data.payment?.id ?? null,
+    freeOrder: data.free_order === true,
+    pending: false,
+    message: "",
   };
 }

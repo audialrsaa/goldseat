@@ -8,30 +8,78 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Dimensions,
   Platform,
 } from "react-native";
 import { useLocalSearchParams, useRouter, useNavigation } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { ENDPOINTS } from "../../lib/api";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
+import {
+  API_BASE,
+  formatEventTime,
+  formatLongDate,
+  formatPrice,
+  getArtistName,
+  getVenueName,
+  isPastEvent,
+  resolveEventImage,
+} from "../../lib/event-utils";
 
 const COLORS = {
   primary: "#F191AC",
   primaryDark: "#C2607A",
-  bg: "#F8F9FA", // Background sedikit abu-abu agar card putih menonjol
+  bg: "#F8F9FA",
   textMain: "#1F1A1C",
-  textBody: "#5E5559",
+  textBody: "#6B6468",
   textMuted: "#8C8388",
   white: "#FFFFFF",
   border: "#EFEAEB",
   cardBg: "#FFFFFF",
 };
 
-// "13:00:00" -> "13:00"
-const formatTime = (time?: string | null) => (time ? time.slice(0, 5) : null);
+function InfoRow({
+  icon,
+  label,
+  value,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  value: string;
+}) {
+  return (
+    <View style={styles.infoRow}>
+      <View style={styles.iconWrap}>
+        <Ionicons name={icon} size={17} color={COLORS.primaryDark} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.infoLabel}>{label}</Text>
+        <Text style={styles.infoText}>{value}</Text>
+      </View>
+    </View>
+  );
+}
+
+function ContentCard({
+  icon,
+  title,
+  children,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  children: string;
+}) {
+  return (
+    <View style={styles.contentCard}>
+      <View style={styles.contentCardHeader}>
+        <View style={styles.contentCardIcon}>
+          <Ionicons name={icon} size={15} color={COLORS.primaryDark} />
+        </View>
+        <Text style={styles.contentCardTitle}>{title}</Text>
+      </View>
+      <Text style={styles.contentCardBody}>{children}</Text>
+    </View>
+  );
+}
 
 export default function ConcertDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -40,198 +88,212 @@ export default function ConcertDetailScreen() {
 
   const [event, setEvent] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    const fetchEventDetail = async () => {
+    let active = true;
+
+    async function load() {
+      if (!id) return;
+      setIsLoading(true);
+      setError("");
       try {
-        const response = await fetch(`${ENDPOINTS.events}${id}`, {
-          method: "GET",
-          headers: { "Content-Type": "application/json" },
-        });
-        const json = await response.json();
+        const res = await fetch(`${API_BASE}/events/${id}`);
+        const json = await res.json().catch(() => ({}));
+        if (!active) return;
 
-        if (json.status === "success") {
-          setEvent(json.data);
-        } else {
-          console.error("Gagal mengambil detail event:", json.message);
+        if (res.status === 404) return;
+        if (!res.ok || !json?.data) {
+          throw new Error(json?.message || "Gagal memuat detail event.");
         }
-      } catch (error) {
-        console.error("Error fetch detail:", error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
 
-    if (id) fetchEventDetail();
+        const data = json.data;
+        if (data.publish_status && data.publish_status !== "published") return;
+
+        setEvent(data);
+      } catch (err: any) {
+        if (active) setError(err?.message || "Gagal memuat detail event.");
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }
+
+    load();
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   const handleBack = () => {
-    if (navigation.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/");
-    }
+    if (navigation.canGoBack()) router.back();
+    else router.replace("/" as any);
   };
 
   if (isLoading) {
     return (
-      <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
+      <View style={styles.centerState}>
         <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={{ marginTop: 12, color: COLORS.textMuted }}>Memuat detail...</Text>
+        <Text style={styles.centerStateText}>Memuat detail...</Text>
       </View>
     );
   }
 
-  if (!event) {
+  if (error || !event) {
     return (
-      <View style={[styles.container, { justifyContent: "center", alignItems: "center" }]}>
-        <Text style={{ color: COLORS.textMain }}>Event tidak ditemukan.</Text>
-        <TouchableOpacity onPress={handleBack} style={{ marginTop: 20 }}>
-          <Text style={{ color: COLORS.primary }}>Kembali</Text>
+      <View style={styles.centerState}>
+        <Ionicons
+          name="alert-circle-outline"
+          size={36}
+          color={COLORS.primaryDark}
+        />
+        <Text style={styles.centerStateText}>
+          {error || "Event tidak ditemukan."}
+        </Text>
+        <TouchableOpacity onPress={handleBack} style={styles.backLink}>
+          <Text style={styles.backLinkText}>Kembali</Text>
         </TouchableOpacity>
       </View>
     );
   }
 
-  const dateObj = event.event_date ? new Date(event.event_date) : new Date();
-  const formattedDate = dateObj.toLocaleDateString("id-ID", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-
-  const startTime = formatTime(event.start_time) || "TBA";
-  const endTime = formatTime(event.end_time) || "Selesai";
-  const artistName = event.artist?.name;
-  const venueName = event.venue?.name || "Venue TBA";
-
-  const displayPrice = event.price
-    ? `Rp ${Number(event.price).toLocaleString("id-ID")}`
-    : "Rp 750.000";
+  const past = isPastEvent(event);
+  const price = formatPrice(event.price);
+  const artistName = getArtistName(event);
+  const venueName = getVenueName(event);
+  const time = event.start_time
+    ? formatEventTime(event)
+    : "Waktu segera diumumkan";
+  const imageUrl = resolveEventImage(event);
 
   return (
     <View style={styles.container}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }} // Space untuk bottom bar
+        contentContainerStyle={{ paddingBottom: 120 }}
       >
-        {/* --- HERO IMAGE --- */}
-        <View style={styles.imageContainer}>
-          <Image
-            source={{ uri: event.poster || event.banner || "https://via.placeholder.com/600" }}
-            style={styles.heroImage}
-            resizeMode="cover"
-          />
+        {/* HERO */}
+        <View style={styles.hero}>
+          {imageUrl ? (
+            <Image
+              source={{ uri: imageUrl }}
+              style={styles.heroImage}
+              resizeMode="cover"
+            />
+          ) : (
+            <LinearGradient
+              colors={["#2B1A22", "#7A3550", "#C2607A"]}
+              style={styles.heroImage}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+            >
+              <Ionicons
+                name="musical-notes"
+                size={120}
+                color="rgba(255,255,255,0.15)"
+              />
+            </LinearGradient>
+          )}
 
           <LinearGradient
-            colors={["rgba(0,0,0,0.4)", "transparent", "rgba(0,0,0,0.8)"]}
-            locations={[0, 0.4, 1]}
-            style={styles.gradientOverlay}
+            colors={[
+              "rgba(0,0,0,0.25)",
+              "rgba(0,0,0,0.05)",
+              "rgba(0,0,0,0.8)",
+            ]}
+            locations={[0, 0.45, 1]}
+            style={StyleSheet.absoluteFill}
           />
 
-          <TouchableOpacity style={styles.backButton} onPress={handleBack} activeOpacity={0.8}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={handleBack}
+            activeOpacity={0.8}
+          >
             <Ionicons name="arrow-back" size={22} color={COLORS.white} />
           </TouchableOpacity>
 
-          {/* Judul & Artis di atas gambar */}
-          <View style={styles.heroText}>
-            {artistName && (
-              <View style={styles.artistBadge}>
-                <Ionicons name="mic" size={12} color={COLORS.white} />
-                <Text style={styles.artistBadgeText}>{artistName}</Text>
-              </View>
-            )}
-            <Text style={styles.title} numberOfLines={3}>
+          <View style={styles.heroContent}>
+            <View style={styles.heroBadges}>
+              {event.category_name && (
+                <View style={styles.heroCategoryBadge}>
+                  <Ionicons name="pricetag-outline" size={11} color="#fff" />
+                  <Text style={styles.heroCategoryText}>
+                    {event.category_name}
+                  </Text>
+                </View>
+              )}
+              {artistName ? (
+                <View style={styles.heroArtistBadge}>
+                  <Ionicons name="mic-outline" size={11} color="#fff" />
+                  <Text style={styles.heroArtistText}>{artistName}</Text>
+                </View>
+              ) : null}
+              {past && (
+                <View style={styles.heroPastBadge}>
+                  <Text style={styles.heroPastText}>Selesai</Text>
+                </View>
+              )}
+            </View>
+            <Text style={styles.heroTitle} numberOfLines={3}>
               {event.title}
             </Text>
           </View>
         </View>
 
-        {/* --- KONTEN DETAIL --- */}
-        <View style={styles.contentContainer}>
-          
-          {/* Info Card List */}
+        {/* CONTENT */}
+        <View style={styles.contentWrap}>
           <View style={styles.infoCard}>
-            <View style={[styles.infoRow, styles.infoRowBorder]}>
-              <View style={styles.iconWrap}>
-                <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
-              </View>
-              <View style={styles.infoTextContainer}>
-                <Text style={styles.infoLabel}>Tanggal</Text>
-                <Text style={styles.infoText}>{formattedDate}</Text>
-              </View>
-            </View>
-
-            <View style={[styles.infoRow, styles.infoRowBorder]}>
-              <View style={styles.iconWrap}>
-                <Ionicons name="time-outline" size={20} color={COLORS.primary} />
-              </View>
-              <View style={styles.infoTextContainer}>
-                <Text style={styles.infoLabel}>Waktu</Text>
-                <Text style={styles.infoText}>{startTime} - {endTime} WIB</Text>
-              </View>
-            </View>
-
-            <View style={styles.infoRow}>
-              <View style={styles.iconWrap}>
-                <Ionicons name="location-outline" size={20} color={COLORS.primary} />
-              </View>
-              <View style={styles.infoTextContainer}>
-                <Text style={styles.infoLabel}>Lokasi</Text>
-                <Text style={styles.infoText} numberOfLines={2}>{venueName}</Text>
-              </View>
-            </View>
+            <InfoRow
+              icon="calendar-outline"
+              label="Tanggal"
+              value={formatLongDate(event.event_date)}
+            />
+            <InfoRow icon="time-outline" label="Waktu" value={time} />
+            <InfoRow icon="location-outline" label="Lokasi" value={venueName} />
           </View>
 
-          {/* Deskripsi */}
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="document-text-outline" size={18} color={COLORS.textMain} />
-              <Text style={styles.sectionTitle}>Deskripsi</Text>
-            </View>
-            <Text style={styles.description}>
-              {event.description || "Belum ada deskripsi untuk event ini."}
-            </Text>
-          </View>
+          <ContentCard icon="document-text-outline" title="Deskripsi">
+            {event.description || "Belum ada deskripsi untuk event ini."}
+          </ContentCard>
 
-          {/* Syarat & Ketentuan */}
-          <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="shield-checkmark-outline" size={18} color={COLORS.textMain} />
-              <Text style={styles.sectionTitle}>Syarat & Ketentuan</Text>
-            </View>
-            <Text style={styles.description}>
-              {event.rules || "Tidak ada syarat dan ketentuan khusus."}
-            </Text>
-          </View>
+          <ContentCard icon="shield-checkmark-outline" title="Syarat & Ketentuan">
+            {event.rules || "Tidak ada syarat dan ketentuan khusus."}
+          </ContentCard>
         </View>
       </ScrollView>
 
-      {/* --- BOTTOM ACTION BAR --- */}
+      {/* Bottom Bar */}
       <View style={styles.bottomBar}>
-        <View>
-          <Text style={styles.priceLabel}>Harga Mulai</Text>
-          <Text style={styles.priceValue}>{displayPrice}</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.priceLabel}>
+            {price ? "Harga mulai" : "Harga"}
+          </Text>
+          <Text style={styles.priceValue}>
+            {price || "Segera diumumkan"}
+          </Text>
         </View>
 
-        <TouchableOpacity
-          style={styles.buyButton}
-          activeOpacity={0.9}
-          onPress={() => {
-            router.push(`/booking/${event.id}`);
-          }}
-        >
-          <LinearGradient
-            colors={[COLORS.primary, COLORS.primaryDark]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.buyButtonGradient}
+        {past ? (
+          <View style={styles.disabledButton}>
+            <Text style={styles.disabledButtonText}>Event telah selesai</Text>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.buyButton}
+            activeOpacity={0.9}
+            onPress={() => router.push(`/booking/${event.id}` as any)}
           >
-            <Text style={styles.buyButtonText}>Beli Tiket</Text>
-            <Ionicons name="ticket" size={18} color={COLORS.white} style={{ marginLeft: 8 }} />
-          </LinearGradient>
-        </TouchableOpacity>
+            <LinearGradient
+              colors={[COLORS.primary, COLORS.primaryDark]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.buyButtonGradient}
+            >
+              <Ionicons name="ticket-outline" size={18} color={COLORS.white} />
+              <Text style={styles.buyButtonText}>Beli Tiket</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );
@@ -239,202 +301,185 @@ export default function ConcertDetailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
-
-  // --- HERO IMAGE ---
-  imageContainer: {
-    width: SCREEN_WIDTH,
-    height: 420,
-    position: "relative",
-    backgroundColor: "#000",
-    overflow: "hidden",
+  centerState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+    backgroundColor: COLORS.bg,
   },
+  centerStateText: {
+    marginTop: 12,
+    color: COLORS.textMuted,
+    textAlign: "center",
+  },
+  backLink: { marginTop: 16 },
+  backLinkText: { color: COLORS.primaryDark, fontWeight: "700" },
+
+  hero: { height: 360, backgroundColor: "#1F1A1C", position: "relative" },
   heroImage: {
     width: "100%",
     height: "100%",
-  },
-  gradientOverlay: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
   },
   backButton: {
     position: "absolute",
-    top: 50,
-    left: 20,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    top: Platform.OS === "ios" ? 56 : 40,
+    left: 16,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: "rgba(0,0,0,0.45)",
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 10,
   },
-  heroText: {
-    position: "absolute",
-    left: 20,
-    right: 20,
-    bottom: 44,
+  heroContent: { position: "absolute", left: 20, right: 20, bottom: 36 },
+  heroBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 10,
   },
-  artistBadge: {
+  heroCategoryBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.2)",
-    alignSelf: "flex-start",
+    gap: 4,
+    backgroundColor: "rgba(194,96,122,0.9)",
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.3)",
+    paddingVertical: 5,
+    borderRadius: 14,
   },
-  artistBadgeText: {
-    color: COLORS.white,
-    fontSize: 12,
-    fontWeight: "600",
-    marginLeft: 4,
+  heroCategoryText: { color: "#fff", fontSize: 11, fontWeight: "600" },
+  heroArtistBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "rgba(255,255,255,0.2)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
   },
-  title: {
-    fontSize: 32,
-    fontWeight: "900",
-    color: COLORS.white,
-    lineHeight: 38,
-    letterSpacing: -0.5,
+  heroArtistText: { color: "#fff", fontSize: 11, fontWeight: "600" },
+  heroPastBadge: {
+    backgroundColor: "rgba(0,0,0,0.55)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 14,
   },
-
-  // --- CONTENT ---
-  contentContainer: {
-    backgroundColor: COLORS.bg,
-    marginTop: -24,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 20,
-    paddingTop: 24,
-    zIndex: 5,
+  heroPastText: { color: "#fff", fontSize: 11, fontWeight: "600" },
+  heroTitle: {
+    color: "#fff",
+    fontSize: 28,
+    fontWeight: "800",
+    lineHeight: 34,
   },
 
-  // --- INFO CARD ---
+  contentWrap: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 20 },
+
   infoCard: {
     backgroundColor: COLORS.cardBg,
-    borderRadius: 20,
-    paddingHorizontal: 16,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: COLORS.border,
-    shadowColor: "#000",
-    shadowOpacity: 0.03,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
-    marginBottom: 24,
-  },
-  infoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 16,
+    padding: 16,
     gap: 16,
+    marginBottom: 16,
   },
-  infoRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
+  infoRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   iconWrap: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: 12,
-    backgroundColor: "#FFF0F3", // Pink pudar
+    backgroundColor: "#FDF0F4",
     alignItems: "center",
     justifyContent: "center",
   },
-  infoTextContainer: {
-    flex: 1,
-  },
   infoLabel: {
-    fontSize: 12,
+    fontSize: 10,
     color: COLORS.textMuted,
     fontWeight: "600",
-    marginBottom: 2,
+    letterSpacing: 0.4,
     textTransform: "uppercase",
-    letterSpacing: 0.5,
+    marginBottom: 2,
   },
-  infoText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: COLORS.textMain,
-  },
+  infoText: { fontSize: 14, fontWeight: "700", color: COLORS.textMain },
 
-  // --- SECTIONS ---
-  section: { marginBottom: 24 },
-  sectionHeader: {
+  contentCard: {
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 16,
+    marginBottom: 14,
+  },
+  contentCardHeader: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 10,
     marginBottom: 10,
-    gap: 8,
   },
-  sectionTitle: {
-    fontSize: 17,
+  contentCardIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: "#FDF0F4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  contentCardTitle: {
+    fontSize: 15,
     fontWeight: "700",
     color: COLORS.textMain,
   },
-  description: {
-    fontSize: 15,
+  contentCardBody: {
+    fontSize: 14,
     color: COLORS.textBody,
-    lineHeight: 26,
+    lineHeight: 22,
   },
 
-  // --- BOTTOM BAR ---
   bottomBar: {
     position: "absolute",
-    bottom: 0,
     left: 0,
     right: 0,
+    bottom: 0,
     backgroundColor: COLORS.white,
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: Platform.OS === "ios" ? 34 : 20,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: -4 },
-    elevation: 15,
+    justifyContent: "space-between",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: Platform.OS === "ios" ? 32 : 18,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
+    shadowColor: "#000",
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: -4 },
+    elevation: 12,
   },
-  priceLabel: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    fontWeight: "500",
-    marginBottom: 4,
-  },
-  priceValue: {
-    fontSize: 22,
-    color: COLORS.primaryDark,
-    fontWeight: "900",
-    letterSpacing: -0.5,
-  },
-  buyButton: {
-    borderRadius: 16,
-    overflow: "hidden",
-    shadowColor: COLORS.primaryDark,
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
-  },
+  priceLabel: { fontSize: 11, color: COLORS.textMuted, marginBottom: 2 },
+  priceValue: { fontSize: 20, fontWeight: "800", color: COLORS.primaryDark },
+  buyButton: { borderRadius: 14, overflow: "hidden" },
   buyButtonGradient: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 28,
-    paddingVertical: 16,
+    gap: 8,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
   },
-  buyButtonText: {
-    color: COLORS.white,
-    fontSize: 16,
+  buyButtonText: { color: COLORS.white, fontSize: 15, fontWeight: "700" },
+  disabledButton: {
+    borderRadius: 14,
+    backgroundColor: "#F3F4F6",
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  disabledButtonText: {
+    color: COLORS.textMuted,
     fontWeight: "700",
+    fontSize: 13,
   },
 });

@@ -55,19 +55,54 @@ interface MenuSection {
 
 const MENU_SECTIONS: MenuSection[] = [
   {
-    sectionTitle: "ACCOUNT",
+    sectionTitle: "AKUN",
     items: [
-      { id: "personal_info", icon: "person-outline", title: "Personal Information", route: "/profile/edit" },
-      { id: "my_tickets", icon: "ticket-outline", title: "My Tickets", route: "/(tabs)/my-tickets" },
-      { id: "change_password", icon: "lock-closed-outline", title: "Change Password", route: "/profile/change-password" },
+      {
+        id: "personal_info",
+        icon: "person-outline",
+        title: "Informasi Pribadi",
+        route: "/profile/edit?tab=info",
+      },
+      {
+        id: "change_password",
+        icon: "lock-closed-outline",
+        title: "Ubah Password",
+        route: "/profile/edit?tab=password",
+      },
     ],
   },
   {
-    sectionTitle: "APP",
+    sectionTitle: "AKTIVITAS",
     items: [
-      { id: "notifications", icon: "notifications-outline", title: "Notifications", route: "/(tabs)/notification" },
-      { id: "help", icon: "help-circle-outline", title: "Help & Support", route: "/profile/help" },
-      { id: "about", icon: "information-circle-outline", title: "About", route: "/profile/about" },
+      {
+        id: "my_orders",
+        icon: "receipt-outline",
+        title: "Pesanan Saya",
+        route: "/orders",
+      },
+      {
+        id: "my_tickets",
+        icon: "ticket-outline",
+        title: "Tiket Saya",
+        route: "/(tabs)/my-tickets",
+      },
+    ],
+  },
+  {
+    sectionTitle: "BANTUAN",
+    items: [
+      {
+        id: "help",
+        icon: "help-circle-outline",
+        title: "FAQ",
+        route: "/profile/help",
+      },
+      {
+        id: "about",
+        icon: "information-circle-outline",
+        title: "Tentang Aplikasi",
+        route: "/profile/about",
+      },
     ],
   },
 ];
@@ -83,10 +118,26 @@ function AnimatedPressable({ children, style, onPress }: any) {
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => Animated.spring(scale, { toValue: 0.96, useNativeDriver: true, speed: 50, bounciness: 6 }).start()}
-      onPressOut={() => Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 30, bounciness: 8 }).start()}
+      onPressIn={() =>
+        Animated.spring(scale, {
+          toValue: 0.96,
+          useNativeDriver: true,
+          speed: 50,
+          bounciness: 6,
+        }).start()
+      }
+      onPressOut={() =>
+        Animated.spring(scale, {
+          toValue: 1,
+          useNativeDriver: true,
+          speed: 30,
+          bounciness: 8,
+        }).start()
+      }
     >
-      <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
+      <Animated.View style={[style, { transform: [{ scale }] }]}>
+        {children}
+      </Animated.View>
     </Pressable>
   );
 }
@@ -96,12 +147,13 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
 
   const [profile, setProfile] = useState<ProfileView | null>(null);
-  const [stats, setStats] = useState<{ total: number; upcoming: number } | null>(null);
+  const [stats, setStats] = useState<{ total: number; upcoming: number } | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
-  // Fetch ulang setiap halaman ini kembali fokus (atau saat tombol "Coba lagi" ditekan)
   useFocusEffect(
     useCallback(() => {
       let active = true;
@@ -109,12 +161,15 @@ export default function ProfileScreen() {
       const loadData = async () => {
         setLoading(true);
 
-        const [remote, tickets] = await Promise.all([fetchMyProfile(), fetchMyTickets()]);
+        const [remote, tickets] = await Promise.all([
+          fetchMyProfile(),
+          fetchMyTickets(),
+        ]);
         if (!active) return;
 
         setStats({
           total: tickets.length,
-          upcoming: tickets.filter((t: any) => t.status === "upcoming").length,
+          upcoming: tickets.filter((t: any) => t.status === "issued").length,
         });
 
         if (remote) {
@@ -127,7 +182,6 @@ export default function ProfileScreen() {
           return;
         }
 
-        // Fallback ke cache lokal kalau server tidak bisa dijangkau
         try {
           const userDataStr = await AsyncStorage.getItem("user_data");
           if (userDataStr && active) {
@@ -156,7 +210,10 @@ export default function ProfileScreen() {
   const handleLogout = async () => {
     try {
       await AsyncStorage.removeItem("access_token");
+      await AsyncStorage.removeItem("token");
+      await AsyncStorage.removeItem("smencore_token");
       await AsyncStorage.removeItem("user_data");
+      await AsyncStorage.removeItem("smencore_user");
       setShowLogoutModal(false);
       router.replace("/(auth)/login" as Href);
     } catch (error) {
@@ -175,10 +232,17 @@ export default function ProfileScreen() {
       }
       return (
         <View style={styles.headerProfile}>
-          <Ionicons name="cloud-offline-outline" size={36} color={COLORS.textLight} />
+          <Ionicons
+            name="cloud-offline-outline"
+            size={36}
+            color={COLORS.textLight}
+          />
           <Text style={styles.errorTitle}>Gagal memuat profile</Text>
           <Text style={styles.errorSub}>Cek koneksi atau login ulang.</Text>
-          <TouchableOpacity style={styles.retryBtn} onPress={() => setReloadKey((k) => k + 1)}>
+          <TouchableOpacity
+            style={styles.retryBtn}
+            onPress={() => setReloadKey((k) => k + 1)}
+          >
             <Text style={styles.retryText}>Coba lagi</Text>
           </TouchableOpacity>
         </View>
@@ -198,7 +262,7 @@ export default function ProfileScreen() {
           <TouchableOpacity
             style={styles.cameraBtn}
             activeOpacity={0.85}
-            onPress={() => router.push("/profile/edit" as Href)}
+            onPress={() => router.push("/profile/edit?tab=info" as Href)}
           >
             <Ionicons name="camera" size={14} color={COLORS.white} />
           </TouchableOpacity>
@@ -221,71 +285,96 @@ export default function ProfileScreen() {
       >
         {renderHeader()}
 
-        {/* Ticket Stats */}
         <View style={styles.statsCardContainer}>
           <AnimatedPressable
             style={styles.statsCard}
             onPress={() => router.push("/(tabs)/my-tickets" as Href)}
           >
             <View style={styles.statsCol}>
-              <Text style={styles.statsLabel}>TOTAL TICKETS</Text>
+              <Text style={styles.statsLabel}>TOTAL TIKET</Text>
               <Text style={styles.statsValue}>{stats ? stats.total : "-"}</Text>
             </View>
             <View style={styles.statsDivider} />
             <View style={styles.statsCol}>
-              <Text style={styles.statsLabel}>UPCOMING</Text>
-              <Text style={styles.statsValue}>{stats ? stats.upcoming : "-"}</Text>
+              <Text style={styles.statsLabel}>AKTIF</Text>
+              <Text style={styles.statsValue}>
+                {stats ? stats.upcoming : "-"}
+              </Text>
             </View>
           </AnimatedPressable>
         </View>
 
-        {/* Menu Sections */}
         <View style={styles.menuSectionContainer}>
           {MENU_SECTIONS.map((section) => (
             <View key={section.sectionTitle} style={styles.sectionBlock}>
-              <Text style={styles.sectionHeaderTitle}>{section.sectionTitle}</Text>
+              <Text style={styles.sectionHeaderTitle}>
+                {section.sectionTitle}
+              </Text>
               <View style={styles.cardGroup}>
                 {section.items.map((item, iIdx) => (
                   <TouchableOpacity
                     key={item.id}
                     style={[
                       styles.menuItem,
-                      iIdx === section.items.length - 1 && { borderBottomWidth: 0 },
+                      iIdx === section.items.length - 1 && {
+                        borderBottomWidth: 0,
+                      },
                     ]}
                     activeOpacity={0.6}
                     onPress={() => router.push(item.route as Href)}
                   >
                     <View style={styles.menuLeft}>
                       <View style={styles.iconBox}>
-                        <Ionicons name={item.icon} size={18} color={COLORS.primaryDark} />
+                        <Ionicons
+                          name={item.icon}
+                          size={18}
+                          color={COLORS.primaryDark}
+                        />
                       </View>
                       <Text style={styles.menuTitle}>{item.title}</Text>
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color={COLORS.textLight} />
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={COLORS.textLight}
+                    />
                   </TouchableOpacity>
                 ))}
               </View>
             </View>
           ))}
 
-          {/* Logout Button */}
-          <AnimatedPressable style={styles.logoutBtn} onPress={() => setShowLogoutModal(true)}>
+          <AnimatedPressable
+            style={styles.logoutBtn}
+            onPress={() => setShowLogoutModal(true)}
+          >
             <Ionicons name="log-out-outline" size={18} color={COLORS.danger} />
             <Text style={styles.logoutText}>Logout Account</Text>
           </AnimatedPressable>
         </View>
       </ScrollView>
 
-      {/* MODAL LOGOUT */}
-      <Modal visible={showLogoutModal} transparent animationType="fade" onRequestClose={() => setShowLogoutModal(false)}>
-        <Pressable style={styles.modalOverlayCenter} onPress={() => setShowLogoutModal(false)}>
-          <Pressable style={styles.alertBox} onPress={(e) => e.stopPropagation()}>
+      <Modal
+        visible={showLogoutModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowLogoutModal(false)}
+      >
+        <Pressable
+          style={styles.modalOverlayCenter}
+          onPress={() => setShowLogoutModal(false)}
+        >
+          <Pressable
+            style={styles.alertBox}
+            onPress={(e) => e.stopPropagation()}
+          >
             <View style={styles.alertIconWrap}>
               <Ionicons name="log-out" size={28} color={COLORS.danger} />
             </View>
             <Text style={styles.alertTitle}>Logout Account?</Text>
             <Text style={styles.alertMessage}>
-              Are you sure you want to log out? You will need to enter your password again.
+              Are you sure you want to log out? You will need to enter your
+              password again.
             </Text>
             <View style={styles.alertButtonRow}>
               <TouchableOpacity
@@ -310,41 +399,200 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
-  headerProfile: { alignItems: "center", paddingHorizontal: 20, marginBottom: 24, minHeight: 140, justifyContent: "center" },
+  headerProfile: {
+    alignItems: "center",
+    paddingHorizontal: 20,
+    marginBottom: 24,
+    minHeight: 140,
+    justifyContent: "center",
+  },
   avatarContainer: { position: "relative", marginBottom: 12 },
-  avatar: { width: 92, height: 92, borderRadius: 46, borderWidth: 3, borderColor: COLORS.primaryLight },
-  avatarPlaceholder: { backgroundColor: COLORS.inputBg, alignItems: "center", justifyContent: "center" },
-  cameraBtn: { position: "absolute", bottom: 2, right: 2, backgroundColor: COLORS.primaryDark, width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: COLORS.white },
-  userName: { fontSize: 22, fontWeight: "800", color: COLORS.textMain, marginBottom: 2 },
+  avatar: {
+    width: 92,
+    height: 92,
+    borderRadius: 46,
+    borderWidth: 3,
+    borderColor: COLORS.primaryLight,
+  },
+  avatarPlaceholder: {
+    backgroundColor: COLORS.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cameraBtn: {
+    position: "absolute",
+    bottom: 2,
+    right: 2,
+    backgroundColor: COLORS.primaryDark,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: COLORS.white,
+  },
+  userName: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: COLORS.textMain,
+    marginBottom: 2,
+  },
   userEmail: { fontSize: 13, color: COLORS.textMuted },
-  errorTitle: { marginTop: 10, fontSize: 16, fontWeight: "700", color: COLORS.textMain },
+  errorTitle: {
+    marginTop: 10,
+    fontSize: 16,
+    fontWeight: "700",
+    color: COLORS.textMain,
+  },
   errorSub: { marginTop: 4, fontSize: 13, color: COLORS.textMuted },
-  retryBtn: { marginTop: 14, backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 12 },
+  retryBtn: {
+    marginTop: 14,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
   retryText: { color: COLORS.white, fontWeight: "700", fontSize: 13 },
   statsCardContainer: { paddingHorizontal: 20, marginBottom: 28 },
-  statsCard: { backgroundColor: COLORS.cardBg, borderRadius: 24, paddingHorizontal: 20, paddingVertical: 18, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: COLORS.border, elevation: 2, shadowColor: COLORS.textMain, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.04, shadowRadius: 10 },
+  statsCard: {
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    elevation: 2,
+    shadowColor: COLORS.textMain,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+  },
   statsCol: { flex: 1, alignItems: "center" },
-  statsLabel: { fontSize: 10, fontWeight: "800", color: COLORS.primaryDark, letterSpacing: 0.8, marginBottom: 4 },
+  statsLabel: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: COLORS.primaryDark,
+    letterSpacing: 0.8,
+    marginBottom: 4,
+  },
   statsValue: { fontSize: 26, fontWeight: "800", color: COLORS.textMain },
-  statsDivider: { width: 1, height: 40, backgroundColor: COLORS.border, marginHorizontal: 12 },
+  statsDivider: {
+    width: 1,
+    height: 40,
+    backgroundColor: COLORS.border,
+    marginHorizontal: 12,
+  },
   menuSectionContainer: { paddingHorizontal: 20, gap: 20 },
   sectionBlock: { gap: 8 },
-  sectionHeaderTitle: { fontSize: 10, fontWeight: "800", color: COLORS.textLight, letterSpacing: 1, marginLeft: 4 },
-  cardGroup: { backgroundColor: COLORS.cardBg, borderRadius: 20, borderWidth: 1, borderColor: COLORS.border, overflow: "hidden", elevation: 1, shadowColor: COLORS.textMain, shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.03, shadowRadius: 6 },
-  menuItem: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: COLORS.border },
+  sectionHeaderTitle: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: COLORS.textLight,
+    letterSpacing: 1,
+    marginLeft: 4,
+  },
+  cardGroup: {
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    overflow: "hidden",
+    elevation: 1,
+    shadowColor: COLORS.textMain,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
   menuLeft: { flexDirection: "row", alignItems: "center", gap: 12 },
-  iconBox: { width: 36, height: 36, borderRadius: 12, backgroundColor: COLORS.iconBg, alignItems: "center", justifyContent: "center" },
+  iconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: COLORS.iconBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   menuTitle: { fontSize: 14, fontWeight: "700", color: COLORS.textMain },
-  logoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: COLORS.dangerBg, paddingVertical: 15, borderRadius: 18, borderWidth: 1, borderColor: "rgba(231, 76, 60, 0.2)", marginTop: 8 },
+  logoutBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: COLORS.dangerBg,
+    paddingVertical: 15,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(231, 76, 60, 0.2)",
+    marginTop: 8,
+  },
   logoutText: { fontSize: 14, fontWeight: "700", color: COLORS.danger },
-  modalOverlayCenter: { flex: 1, backgroundColor: COLORS.overlay, justifyContent: "center", alignItems: "center", paddingHorizontal: 20 },
-  alertBox: { backgroundColor: COLORS.white, borderRadius: 24, padding: 24, width: "100%", maxWidth: 340, alignItems: "center", shadowColor: "#000", shadowOpacity: 0.1, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 10 },
-  alertIconWrap: { width: 60, height: 60, borderRadius: 30, backgroundColor: COLORS.dangerBg, alignItems: "center", justifyContent: "center", marginBottom: 16 },
-  alertTitle: { fontSize: 18, fontWeight: "800", color: COLORS.textMain, marginBottom: 8 },
-  alertMessage: { fontSize: 13, color: COLORS.textMuted, textAlign: "center", lineHeight: 20, marginBottom: 24 },
+  modalOverlayCenter: {
+    flex: 1,
+    backgroundColor: COLORS.overlay,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 20,
+  },
+  alertBox: {
+    backgroundColor: COLORS.white,
+    borderRadius: 24,
+    padding: 24,
+    width: "100%",
+    maxWidth: 340,
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 10,
+  },
+  alertIconWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: COLORS.dangerBg,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+  alertTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: COLORS.textMain,
+    marginBottom: 8,
+  },
+  alertMessage: {
+    fontSize: 13,
+    color: COLORS.textMuted,
+    textAlign: "center",
+    lineHeight: 20,
+    marginBottom: 24,
+  },
   alertButtonRow: { flexDirection: "row", gap: 12, width: "100%" },
-  alertBtn: { flex: 1, paddingVertical: 14, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  alertBtnCancel: { backgroundColor: COLORS.bg, borderWidth: 1, borderColor: COLORS.border },
+  alertBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  alertBtnCancel: {
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
   alertBtnConfirm: { backgroundColor: COLORS.danger },
   alertBtnTextCancel: { fontSize: 14, fontWeight: "700", color: COLORS.textMain },
   alertBtnTextConfirm: { fontSize: 14, fontWeight: "700", color: COLORS.white },

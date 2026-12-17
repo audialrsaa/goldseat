@@ -1,101 +1,110 @@
 // src/lib/eventService.ts
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ENDPOINTS } from "./api";
-
-const getToken = async () => await AsyncStorage.getItem("access_token");
+import { API_BASE, ENDPOINTS } from "./api";
 
 export const fetchCategories = async () => {
   try {
-    const token = await getToken();
-    if (!token) return [];
-
-    const response = await fetch(ENDPOINTS.eventCategories, {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    const json = await response.json();
-    if (json.status === "success") {
-      return json.data.map((cat: any) => ({
-        id: cat.id.toString(),
-        name: cat.name,
-        icon: "musical-notes", // Icon default
-      }));
-    }
-    return [];
-  } catch (error) {
-    console.error("Error fetch categories:", error);
+    const res = await fetch(ENDPOINTS.eventCategories);
+    const json = await res.json().catch(() => ({}));
+    const list = Array.isArray(json?.data) ? json.data : [];
+    return list.map((cat: any) => ({
+      id: String(cat.id),
+      name: cat.name,
+      icon: "musical-notes",
+    }));
+  } catch (e) {
+    console.error("fetchCategories:", e);
     return [];
   }
 };
 
 export const fetchEvents = async () => {
   try {
-    // 1. Ambil data Events
-    const responseEvents = await fetch(ENDPOINTS.events, {
-      method: "GET",
-      headers: { "Content-Type": "application/json" },
-    });
-    const jsonEvents = await responseEvents.json();
+    // 1) Events
+    const resEvents = await fetch(ENDPOINTS.events);
+    const jsonEvents = await resEvents.json().catch(() => ({}));
 
-    // 2. Ambil data Ticket Categories (Untuk mendapatkan harga)
-    // Asumsi endpoint-nya adalah /api/ticket-categories/ (sesuaikan jika beda)
-    let allTicketCategories: any[] = [];
+    const events = Array.isArray(jsonEvents?.data)
+      ? jsonEvents.data
+      : Array.isArray(jsonEvents)
+      ? jsonEvents
+      : [];
+
+    // 2) Ticket Categories (untuk min price)
+    let ticketCats: any[] = [];
     try {
-        const responseTickets = await fetch(`${ENDPOINTS.events.split('/api/')[0]}/api/ticket-categories/`, {
-            method: "GET",
-            headers: { "Content-Type": "application/json" },
-        });
-        const jsonTickets = await responseTickets.json();
-        if (jsonTickets.status === "success") {
-            allTicketCategories = jsonTickets.data;
-        }
-    } catch (ticketError) {
-        console.warn("Gagal mengambil harga tiket, menggunakan fallback.");
+      const resTickets = await fetch(
+        `${API_BASE}/ticket-categories/`
+      );
+      const jsonTickets = await resTickets.json().catch(() => ({}));
+      ticketCats = Array.isArray(jsonTickets?.data) ? jsonTickets.data : [];
+    } catch {
+      ticketCats = [];
     }
 
-    if (jsonEvents.status === "success") {
-      return jsonEvents.data.map((ev: any) => {
-        const dateObj = ev.event_date ? new Date(ev.event_date) : new Date();
-        const month = dateObj.toLocaleString("default", { month: "short" });
-        const day = dateObj.getDate();
+    return events.map((ev: any) => {
+      // Hitung harga termurah dari ticket category
+      const related = ticketCats.filter((tc: any) => tc.event_id === ev.id);
+      let priceValue: number | null = null;
+      if (related.length > 0) {
+        const prices = related
+          .map((tc: any) => Number(tc.price))
+          .filter((n) => !Number.isNaN(n));
+        if (prices.length > 0) priceValue = Math.min(...prices);
+      }
 
-        // --- LOGIKA PENCARIAN HARGA ---
-        let displayPrice = "Rp -";
-        
-        // Cari tiket yang memiliki event_id sama dengan id event ini
-        const relatedTickets = allTicketCategories.filter((tc: any) => tc.event_id === ev.id);
-        
-        if (relatedTickets.length > 0) {
-            // Ambil harga termurah
-            const prices = relatedTickets.map((tc: any) => Number(tc.price));
-            const minPrice = Math.min(...prices);
-            displayPrice = `Rp ${minPrice.toLocaleString("id-ID")}`;
-        } else if (ev.ticket_price) {
-            // Fallback jika backend mengirim langsung
-            displayPrice = `Rp ${Number(ev.ticket_price).toLocaleString("id-ID")}`;
-        } else {
-            // FALLBACK SEMENTARA: Jika data harga benar-benar kosong di database
-            displayPrice = "Rp 500.000"; 
-        }
+      // Venue: string atau object
+      const venueName =
+        typeof ev.venue === "string"
+          ? ev.venue
+          : ev.venue?.name || ev.venue_name || null;
 
-        return {
-          id: ev.id.toString(),
-          title: ev.title || "Untitled Event",
-          subtitle: ev.description || "Event description",
-          venue: ev.venue?.name || ev.venue_name || "Venue TBA",
-          price: displayPrice,
-          image: ev.poster || ev.banner || "https://via.placeholder.com/400",
-          date: `${day} ${month}`,
-          rawDate: ev.event_date,
-        };
-      });
-    }
-    return [];
-  } catch (error) {
-    console.error("Error fetch events:", error);
+      // Artist: string atau object
+      const artistName =
+        typeof ev.artist === "string"
+          ? ev.artist
+          : ev.artist?.name || ev.artist_name || null;
+
+      // Category
+      const categoryName =
+        ev.category_name ||
+        ev.category?.name ||
+        ev.event_category?.name ||
+        null;
+
+      return {
+        id: String(ev.id),
+
+        // Field utama — sesuai komponen mobile
+        title: ev.title || "Untitled Event",
+        description: ev.description || "",
+        rules: ev.rules || "",
+
+        // Tanggal — PENTING: simpan event_date (asli)
+        event_date: ev.event_date || null,
+        start_time: ev.start_time || null,
+        end_time: ev.end_time || null,
+
+        // Venue & artist
+        venue: venueName,
+        artist: artistName,
+
+        // Kategori
+        category_name: categoryName,
+
+        // Gambar
+        image: ev.poster || ev.banner || ev.image || "",
+        poster: ev.poster || null,
+        banner: ev.banner || null,
+
+        // Harga minimum (number, bukan string "Rp ...")
+        price: priceValue,
+
+        // Status
+        publish_status: ev.publish_status || "published",
+      };
+    });
+  } catch (e) {
+    console.error("fetchEvents:", e);
     return [];
   }
 };

@@ -1,7 +1,6 @@
 // src/lib/notificationService.ts
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { type Href } from "expo-router";
-import { ENDPOINTS } from "./api";
+import { ENDPOINTS, getToken } from "./api";
 
 export type NotificationType =
   | "new_event"
@@ -56,7 +55,7 @@ export function subscribeUnreadCount(listener: UnreadListener): () => void {
 }
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
-  const token = await AsyncStorage.getItem("access_token");
+  const token = await getToken();
   if (!token) {
     throw new Error("Sesi login tidak ditemukan. Silakan login terlebih dahulu.");
   }
@@ -74,10 +73,7 @@ async function requestNotificationApi<T>(
   const headers = await getAuthHeaders();
   const response = await fetch(url, {
     ...options,
-    headers: {
-      ...headers,
-      ...(options.headers || {}),
-    },
+    headers: { ...headers, ...(options.headers || {}) },
   });
 
   const json = await response.json().catch(() => null);
@@ -121,9 +117,7 @@ export async function fetchNotificationsPage(params?: {
     pagination?: NotificationPagination;
   }>(`${ENDPOINTS.notifications}?${query.toString()}`, { method: "GET" });
 
-  const notifications = Array.isArray(data?.notifications)
-    ? data.notifications
-    : [];
+  const notifications = Array.isArray(data?.notifications) ? data.notifications : [];
   const unreadCount = Number(data?.unread_count ?? 0);
   const pagination = data?.pagination ?? {
     page,
@@ -134,15 +128,11 @@ export async function fetchNotificationsPage(params?: {
 
   publishUnreadCount(unreadCount);
 
-  return {
-    notifications,
-    unreadCount,
-    pagination,
-  };
+  return { notifications, unreadCount, pagination };
 }
 
 export async function fetchUnreadNotificationCount(): Promise<number> {
-  const token = await AsyncStorage.getItem("access_token");
+  const token = await getToken();
   if (!token) {
     publishUnreadCount(0);
     return 0;
@@ -165,13 +155,12 @@ export async function markNotificationAsRead(
     unread_count?: number;
   }>(ENDPOINTS.notificationRead(notificationId), { method: "PATCH" });
 
-  const unreadCount = Number(data?.unread_count ?? Math.max(0, latestUnreadCount - 1));
+  const unreadCount = Number(
+    data?.unread_count ?? Math.max(0, latestUnreadCount - 1)
+  );
   publishUnreadCount(unreadCount);
 
-  return {
-    notification: data.notification,
-    unreadCount,
-  };
+  return { notification: data.notification, unreadCount };
 }
 
 export async function markAllNotificationsAsRead(): Promise<{
@@ -186,10 +175,7 @@ export async function markAllNotificationsAsRead(): Promise<{
   const unreadCount = Number(data?.unread_count ?? 0);
   publishUnreadCount(unreadCount);
 
-  return {
-    updatedCount: Number(data?.updated_count ?? 0),
-    unreadCount,
-  };
+  return { updatedCount: Number(data?.updated_count ?? 0), unreadCount };
 }
 
 export async function deleteNotification(
@@ -208,7 +194,7 @@ export async function deleteNotification(
 
 export async function fetchMyNotifications(): Promise<BackendNotification[]> {
   try {
-    const token = await AsyncStorage.getItem("access_token");
+    const token = await getToken();
     if (!token) return [];
     const result = await fetchNotificationsPage({ page: 1, perPage: 20 });
     return result.notifications;
@@ -251,17 +237,15 @@ export function resolveMobileNotificationHref(
   const type = notification?.type ?? "";
 
   if (type === "new_event" && data.event_id) {
-    return `/concert/${data.event_id}` as Href;
+    return `/events/${data.event_id}` as Href;
   }
 
   if (type === "payment_success" && data.order_id) {
-    return `/booking/confirmed/${data.order_id}` as Href;
+    return `/payment/${data.order_id}` as Href;
   }
 
   if (type === "ticket_issued") {
-    if (data.ticket_id) {
-      return `/ticket-detail/${data.ticket_id}` as Href;
-    }
+    if (data.ticket_id) return `/tickets/${data.ticket_id}` as Href;
     return "/(tabs)/my-tickets" as Href;
   }
 
@@ -271,7 +255,7 @@ export function resolveMobileNotificationHref(
     type === "event_cancelled"
   ) {
     if (data.event_id && type === "event_updated") {
-      return `/concert/${data.event_id}` as Href;
+      return `/events/${data.event_id}` as Href;
     }
     return "/(tabs)/my-tickets" as Href;
   }

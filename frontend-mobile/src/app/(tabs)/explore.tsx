@@ -1,4 +1,4 @@
-// src/app/(tabs)/explore.tsx (atau sesuaikan path-nya)
+// src/app/(tabs)/explore.tsx
 import React, { useState, useEffect } from "react";
 import {
   View,
@@ -16,22 +16,21 @@ import { useRouter, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// Import Service API
-import { fetchArtists } from "../../lib/artistService"; 
+import { fetchArtists } from "../../lib/artistService";
 import { fetchEvents } from "../../lib/eventService";
 
 const COLORS = {
   primary: "#F191AC",
   primaryLight: "#F8CBD7",
   primaryDark: "#C2607A",
-  bg: "#F8F9FA", 
+  bg: "#F8F9FA",
   cardBg: "#FFFFFF",
-  inputBg: "#F3F4F6", 
-  textMain: "#1F1A1C", 
-  textMuted: "#8C8388", 
-  textLight: "#A1A1AA", 
+  inputBg: "#F3F4F6",
+  textMain: "#1F1A1C",
+  textMuted: "#8C8388",
+  textLight: "#A1A1AA",
   white: "#FFFFFF",
-  border: "#EFEAEB", 
+  border: "#EFEAEB",
 };
 
 export default function ExploreScreen() {
@@ -40,26 +39,20 @@ export default function ExploreScreen() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
-  
-  // State dari Backend
   const [artists, setArtists] = useState<any[]>([]);
   const [popularEvents, setPopularEvents] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Load Data dari Backend & AsyncStorage saat halaman dibuka
   useEffect(() => {
     const loadData = async () => {
       setIsLoading(true);
       try {
-        // 1. Ambil data Artists
         const fetchedArtists = await fetchArtists();
-        setArtists(fetchedArtists.slice(0, 5)); // Ambil 5 teratas buat Trending
+        setArtists(fetchedArtists.slice(0, 5));
 
-        // 2. Ambil data Events untuk Popular Searches (Ambil 4 event terbaru)
         const fetchedEvents = await fetchEvents();
         setPopularEvents(fetchedEvents.slice(0, 4));
 
-        // 3. Ambil riwayat pencarian dari HP
         const storedSearches = await AsyncStorage.getItem("recent_searches");
         if (storedSearches) {
           setRecentSearches(JSON.parse(storedSearches));
@@ -73,10 +66,12 @@ export default function ExploreScreen() {
     loadData();
   }, []);
 
-  // Simpan riwayat pencarian ke AsyncStorage
   const saveRecentSearches = async (newSearches: string[]) => {
     setRecentSearches(newSearches);
-    await AsyncStorage.setItem("recent_searches", JSON.stringify(newSearches));
+    await AsyncStorage.setItem(
+      "recent_searches",
+      JSON.stringify(newSearches)
+    );
   };
 
   const handleRemoveRecent = (itemToRemove: string) => {
@@ -88,38 +83,33 @@ export default function ExploreScreen() {
     saveRecentSearches([]);
   };
 
-  // Navigasi ke Halaman Artist
   const handleArtistPress = (artistId: string) => {
-    router.push(`/artist/${artistId}` as Href);
+    router.push(`/events?artistId=${artistId}` as Href);
   };
 
-  // Navigasi ke Detail Event / Concert
   const handlePopularPress = (eventId: string, title: string) => {
     if (!recentSearches.includes(title)) {
-      const newSearches = [title, ...recentSearches].slice(0, 5); // Maksimal 5
+      const newSearches = [title, ...recentSearches].slice(0, 5);
       saveRecentSearches(newSearches);
     }
-    router.push(`/concert/${eventId}` as Href);
+    router.push(`/events/${eventId}` as Href);
   };
 
-  // Handler Submit Input Search
   const handleSearchSubmit = (query: string) => {
     if (!query.trim()) return;
     if (!recentSearches.includes(query)) {
       const newSearches = [query, ...recentSearches].slice(0, 5);
       saveRecentSearches(newSearches);
     }
-    
-    // Cari event yang cocok di popularEvents
-    const foundEvent = popularEvents.find((e) => 
+
+    const foundEvent = popularEvents.find((e) =>
       e.title.toLowerCase().includes(query.toLowerCase())
     );
 
     if (foundEvent) {
-      router.push(`/concert/${foundEvent.id}` as Href);
+      router.push(`/events/${foundEvent.id}` as Href);
     } else {
-      // Kalau nggak ketemu, arahkan ke home atau halaman search (sementara ke home)
-      router.push("/(tabs)/index" as Href);
+      router.push("/events" as Href);
     }
   };
 
@@ -132,7 +122,6 @@ export default function ExploreScreen() {
           paddingBottom: 100,
         }}
       >
-        {/* Search Bar Input */}
         <View style={styles.searchBarContainer}>
           <View style={styles.inputBox}>
             <Ionicons name="search" size={18} color={COLORS.textMuted} />
@@ -147,13 +136,16 @@ export default function ExploreScreen() {
             />
             {!!searchQuery && (
               <TouchableOpacity onPress={() => setSearchQuery("")}>
-                <Ionicons name="close-circle" size={18} color={COLORS.textLight} />
+                <Ionicons
+                  name="close-circle"
+                  size={18}
+                  color={COLORS.textLight}
+                />
               </TouchableOpacity>
             )}
           </View>
         </View>
 
-        {/* Trending Artists Section */}
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Trending Artists</Text>
           <TouchableOpacity activeOpacity={0.7}>
@@ -162,7 +154,11 @@ export default function ExploreScreen() {
         </View>
 
         {isLoading ? (
-          <ActivityIndicator size="small" color={COLORS.primary} style={{ marginVertical: 20 }} />
+          <ActivityIndicator
+            size="small"
+            color={COLORS.primary}
+            style={{ marginVertical: 20 }}
+          />
         ) : (
           <ScrollView
             horizontal
@@ -177,9 +173,11 @@ export default function ExploreScreen() {
                 onPress={() => handleArtistPress(artist.id)}
               >
                 <View style={styles.artistImageRing}>
-                  <Image 
-                    source={{ uri: artist.photo || "https://via.placeholder.com/150" }} 
-                    style={styles.artistImage} 
+                  <Image
+                    source={{
+                      uri: artist.photo || "https://via.placeholder.com/150",
+                    }}
+                    style={styles.artistImage}
                   />
                 </View>
                 <Text style={styles.artistName} numberOfLines={1}>
@@ -190,12 +188,14 @@ export default function ExploreScreen() {
           </ScrollView>
         )}
 
-        {/* Recent Searches Section */}
         {recentSearches.length > 0 && (
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Recent Searches</Text>
-              <TouchableOpacity onPress={handleClearAllRecent} activeOpacity={0.7}>
+              <TouchableOpacity
+                onPress={handleClearAllRecent}
+                activeOpacity={0.7}
+              >
                 <Text style={styles.clearText}>Clear</Text>
               </TouchableOpacity>
             </View>
@@ -210,7 +210,11 @@ export default function ExploreScreen() {
                     onPress={() => handleRemoveRecent(item)}
                     hitSlop={8}
                   >
-                    <Ionicons name="close" size={14} color={COLORS.textMuted} />
+                    <Ionicons
+                      name="close"
+                      size={14}
+                      color={COLORS.textMuted}
+                    />
                   </TouchableOpacity>
                 </View>
               ))}
@@ -218,14 +222,13 @@ export default function ExploreScreen() {
           </View>
         )}
 
-        {/* Popular Events Section (Menggantikan Popular Searches Dummy) */}
         <View style={styles.sectionBlock}>
           <Text style={[styles.sectionTitle, { marginBottom: 12 }]}>
             Popular Events
           </Text>
 
           {isLoading ? (
-             <ActivityIndicator size="small" color={COLORS.primary} />
+            <ActivityIndicator size="small" color={COLORS.primary} />
           ) : (
             <View style={styles.popularList}>
               {popularEvents.map((event, index) => (
@@ -233,14 +236,18 @@ export default function ExploreScreen() {
                   key={event.id}
                   style={[
                     styles.popularRow,
-                    index === popularEvents.length - 1 && { borderBottomWidth: 0 }
+                    index === popularEvents.length - 1 && {
+                      borderBottomWidth: 0,
+                    },
                   ]}
                   activeOpacity={0.7}
                   onPress={() => handlePopularPress(event.id, event.title)}
                 >
                   <View style={styles.popularLeft}>
                     <Text style={styles.rankText}>0{index + 1}</Text>
-                    <Text style={styles.popularQuery} numberOfLines={1}>{event.title}</Text>
+                    <Text style={styles.popularQuery} numberOfLines={1}>
+                      {event.title}
+                    </Text>
                   </View>
                   <Ionicons
                     name="trending-up-outline"
@@ -258,14 +265,8 @@ export default function ExploreScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  searchBarContainer: {
-    paddingHorizontal: 20,
-    marginBottom: 20,
-  },
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  searchBarContainer: { paddingHorizontal: 20, marginBottom: 20 },
   inputBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -295,31 +296,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     marginBottom: 12,
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: COLORS.textMain,
-  },
+  sectionTitle: { fontSize: 16, fontWeight: "800", color: COLORS.textMain },
   viewAllText: {
     fontSize: 12,
     fontWeight: "700",
     color: COLORS.primaryDark,
   },
-  clearText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: COLORS.textMuted,
-  },
+  clearText: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
   artistsScroll: {
     paddingLeft: 20,
     paddingRight: 10,
     gap: 16,
     marginBottom: 24,
   },
-  artistCard: {
-    alignItems: "center",
-    width: 72,
-  },
+  artistCard: { alignItems: "center", width: 72 },
   artistImageRing: {
     padding: 3,
     borderRadius: 38,
@@ -339,15 +329,8 @@ const styles = StyleSheet.create({
     color: COLORS.textMain,
     textAlign: "center",
   },
-  sectionBlock: {
-    paddingHorizontal: 20,
-    marginBottom: 24,
-  },
-  chipsContainer: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
+  sectionBlock: { paddingHorizontal: 20, marginBottom: 24 },
+  chipsContainer: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
     flexDirection: "row",
     alignItems: "center",
@@ -364,11 +347,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.03,
     shadowRadius: 4,
   },
-  chipText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: COLORS.textMain,
-  },
+  chipText: { fontSize: 12, fontWeight: "600", color: COLORS.textMain },
   popularList: {
     backgroundColor: COLORS.cardBg,
     borderRadius: 20,
@@ -396,11 +375,7 @@ const styles = StyleSheet.create({
     gap: 14,
     flex: 1,
   },
-  rankText: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: COLORS.primaryDark,
-  },
+  rankText: { fontSize: 13, fontWeight: "800", color: COLORS.primaryDark },
   popularQuery: {
     fontSize: 13,
     fontWeight: "700",

@@ -1,13 +1,12 @@
 // src/lib/ticketService.ts
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { ENDPOINTS } from "./api";
+import { API_BASE, getToken } from "./api";
 
-export const fetchMyTickets = async () => {
+export async function fetchMyTickets() {
   try {
-    const token = await AsyncStorage.getItem("access_token");
+    const token = await getToken();
     if (!token) return [];
 
-    const response = await fetch(ENDPOINTS.tickets, {
+    const res = await fetch(`${API_BASE}/tickets`, {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
@@ -15,23 +14,31 @@ export const fetchMyTickets = async () => {
       },
     });
 
-    const json = await response.json();
+    const json = await res.json().catch(() => ({}));
+    console.log("TICKETS STATUS:", res.status, "DATA:", json);
 
-    if (json.status === "success") {
-      return json.data.map((ticket: any) => ({
-        id: ticket.id.toString(),
-        type: "E-TICKET", 
-        title: ticket.event_name || "Event Name", 
-        subtitle: ticket.ticket_number ? `No. ${ticket.ticket_number}` : "Standard",
-        date: ticket.event_date || "TBA",
-        venue: ticket.venue_name || "Venue TBA",
-        status: ticket.status === "issued" ? "upcoming" : (ticket.status === "used" ? "used" : "active"),
-        seat: ticket.seat_name || ticket.seat_number || "General Admission",
-      }));
-    }
-    return [];
-  } catch (error) {
-    console.error("Error fetch my tickets:", error);
+    if (!res.ok) return [];
+
+    const list = Array.isArray(json?.data) ? json.data : [];
+
+    return list.map((t: any) => ({
+      id: String(t.id),
+      type: t.ticket_category_name || "E-TICKET",
+      title: t.event_title || t.event?.title || t.title || "Event",
+      subtitle: t.ticket_number ? `No. ${t.ticket_number}` : "Standard",
+      date: t.event_date || "TBA",
+      venue: t.venue || t.event?.venue || "Venue TBA",
+      status: t.status || "issued",
+      seat: t.seat_name || t.seat_number || "General Admission",
+      owner_name: t.owner_name || "-",
+      qr_code: t.qr_code || "-",
+      ticket_number: t.ticket_number || "-",
+      ticket_category_name: t.ticket_category_name || null,
+      event_title: t.event_title || t.event?.title || null,
+      checked_in_at: t.checked_in_at || null,
+    }));
+  } catch (e) {
+    console.error("Error fetch my tickets:", e);
     return [];
   }
-};
+}

@@ -212,6 +212,7 @@ function EventCard({ ev, highlighted }) {
 function UserEventsContent() {
   const searchParams = useSearchParams();
   const highlightedEventId = searchParams.get("eventId");
+  const categoryParam = (searchParams.get("category") || "").trim();
 
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -249,29 +250,52 @@ function UserEventsContent() {
 
   const keyword = searchQuery.trim().toLowerCase();
   const isSearching = keyword.length > 0;
-  const filteredEvents = isSearching
+  const hasCategory = categoryParam.length > 0;
+
+  // filter kategori dulu, baru pencarian
+  const byCategory = hasCategory
     ? events.filter(
+        (ev) =>
+          (ev.category_name || "").trim().toLowerCase() ===
+          categoryParam.toLowerCase()
+      )
+    : events;
+
+  const filteredEvents = isSearching
+    ? byCategory.filter(
         (ev) =>
           (ev.title || "").toLowerCase().includes(keyword) ||
           (ev.venue || "").toLowerCase().includes(keyword) ||
           (ev.category_name || "").toLowerCase().includes(keyword)
       )
-    : events;
+    : byCategory;
+
+  const isFiltering = isSearching || hasCategory;
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-8">
       <section className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h2 className="truncate text-xl font-bold text-[#1F1A1C]">
-            Semua Event
+            {hasCategory ? `Kategori: ${categoryParam}` : "Semua Event"}
           </h2>
           <p className="mt-0.5 text-sm text-[#8C8388]">
             {loading
               ? "Memuat event..."
-              : isSearching
+              : isFiltering
                 ? `${filteredEvents.length} hasil ditemukan`
                 : `${events.length} event tersedia`}
           </p>
+          {hasCategory && (
+            <Link
+              href="/user/events"
+              className="mt-2 inline-flex items-center gap-1 rounded-full border border-[#F4BBC9] bg-[#FDF0F4] px-3 py-1 text-xs font-semibold text-[#C2607A] transition hover:bg-[#FBE4EA]"
+            >
+              <Tag size={11} />
+              {categoryParam}
+              <X size={12} />
+            </Link>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -331,12 +355,12 @@ function UserEventsContent() {
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#EFEAEB] bg-white py-14 text-center">
             <CalendarDays size={32} className="text-[#A1A1AA]" />
             <p className="mt-3 text-sm font-medium text-[#1F1A1C]">
-              {isSearching
+              {isFiltering
                 ? "Event tidak ditemukan"
                 : "Belum ada konser yang dipublikasikan"}
             </p>
             <p className="mt-1 text-xs text-[#8C8388]">
-              {isSearching ? "Coba kata kunci lain." : "Cek lagi nanti ya."}
+              {isFiltering ? "Coba kata kunci atau kategori lain." : "Cek lagi nanti ya."}
             </p>
           </div>
         )}

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 const MENU_ITEMS = [
-  { label: "Dashboard", icon: LayoutDashboard, href: "/user/dashboard" },
+  { label: "Home", icon: LayoutDashboard, href: "/user/dashboard" },
   { label: "Konser & Event", icon: CalendarDays, href: "/user/events" },
   { label: "Pesanan Saya", icon: ShoppingBag, href: "/user/orders" },
   { label: "Tiket Saya", icon: Ticket, href: "/user/tickets" },

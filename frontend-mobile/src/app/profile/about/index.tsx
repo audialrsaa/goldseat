@@ -1,114 +1,39 @@
 // src/app/profile/about/index.tsx
-import React from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-  Platform,
-} from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from "react-native";
 import { useRouter } from "expo-router";
-import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Constants from "expo-constants";
-
-const APP_NAME = "SMEncore";
-const APP_VERSION = Constants.expoConfig?.version;
-
-const COLORS = {
-  primary: "#F191AC",
-  primaryDark: "#C2607A",
-  bg: "#F9F3F3",
-  cardBg: "#FFFFFF",
-  inputBg: "#FAF0F2",
-  textMain: "#4A232E",
-  textMuted: "#8C5866",
-  textLight: "#B38B95",
-  white: "#FFFFFF",
-  border: "rgba(194, 96, 122, 0.12)",
-};
-
-const FEATURES = [
-  {
-    icon: "ticket-outline" as const,
-    title: "Buy Concert Tickets",
-    description: "Browse concerts and book your tickets right from the app.",
-  },
-  {
-    icon: "albums-outline" as const,
-    title: "All Your Tickets in One Place",
-    description: "See your upcoming, active and used tickets in My Tickets.",
-  },
-];
 
 export default function AboutScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-
-  const handleGoBackToProfile = () => {
-    router.replace("/(tabs)/profile");
-  };
-
   return (
-    <View style={styles.container}>
-      <View
-        style={[
-          styles.header,
-          { paddingTop: Platform.OS === "ios" ? insets.top + 10 : 42 },
-        ]}
-      >
+    <View style={styles.screen}>
+      <View style={styles.header}>
         <TouchableOpacity
           style={styles.iconBtn}
-          onPress={handleGoBackToProfile}
+          onPress={() => router.replace("/(tabs)/profile")}
           hitSlop={10}
         >
-          <Ionicons name="chevron-back" size={20} color={COLORS.textMain} />
+          <Ionicons name="chevron-back" size={20} color="#1F1A1C" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>About</Text>
+        <Text style={styles.headerTitle}>Tentang Aplikasi</Text>
         <View style={{ width: 38 }} />
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        <View style={styles.appCard}>
-          <LinearGradient
-            colors={[COLORS.primary, COLORS.primaryDark]}
-            style={styles.logoBadge}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Ionicons name="musical-notes" size={32} color={COLORS.white} />
-          </LinearGradient>
-          <Text style={styles.appName}>{APP_NAME}</Text>
-          {!!APP_VERSION && <Text style={styles.appVersion}>Version {APP_VERSION}</Text>}
-          <Text style={styles.appDescription}>
-            Buy concert tickets and keep them all in one place.
+      <ScrollView contentContainerStyle={styles.content}>
+        <View style={styles.card}>
+          <View style={styles.logoWrap}>
+            <Ionicons name="information" size={28} color="#C2607A" />
+          </View>
+          <Text style={styles.title}>
+            sm<Text style={{ color: "#F191AC" }}>Encore</Text>
           </Text>
-        </View>
-
-        <Text style={styles.sectionHeaderTitle}>KEY FEATURES</Text>
-        <View style={styles.cardGroup}>
-          {FEATURES.map((feat, index) => (
-            <View
-              key={feat.title}
-              style={[
-                styles.featureItem,
-                index === FEATURES.length - 1 && { borderBottomWidth: 0 },
-              ]}
-            >
-              <View style={styles.featureIconBox}>
-                <Ionicons name={feat.icon} size={18} color={COLORS.primaryDark} />
-              </View>
-              <View style={styles.featureInfo}>
-                <Text style={styles.featureTitle}>{feat.title}</Text>
-                <Text style={styles.featureDesc}>{feat.description}</Text>
-              </View>
-            </View>
-          ))}
+          <Text style={styles.subtitle}>FAN PORTAL</Text>
+          <Text style={styles.desc}>
+            smEncore adalah platform pemesanan tiket konser resmi SM
+            Entertainment. Pesan tiket, kelola pesanan, dan dapatkan e-ticket
+            dengan QR code langsung di akunmu.
+          </Text>
+          <Text style={styles.version}>Versi 1.0.0 · © 2026 smEncore</Text>
         </View>
       </ScrollView>
     </View>
@@ -116,138 +41,58 @@ export default function AboutScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
+  screen: { flex: 1, backgroundColor: "#F8F9FA" },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingBottom: 16,
-    backgroundColor: COLORS.bg,
+    paddingTop: 42,
+    paddingBottom: 14,
   },
   iconBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: COLORS.cardBg,
-    alignItems: "center",
-    justifyContent: "center",
-    elevation: 2,
-    shadowColor: COLORS.textMain,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    color: COLORS.textMain,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 40,
-  },
-  appCard: {
-    backgroundColor: COLORS.cardBg,
-    borderRadius: 24,
-    padding: 24,
-    alignItems: "center",
-    marginBottom: 24,
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: COLORS.border,
-    elevation: 1,
-    shadowColor: COLORS.textMain,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-  },
-  logoBadge: {
-    width: 68,
-    height: 68,
-    borderRadius: 22,
+    borderColor: "#EFEAEB",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 12,
-    elevation: 4,
-    shadowColor: COLORS.primaryDark,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
   },
-  appName: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: COLORS.textMain,
-    letterSpacing: 0.5,
-    marginBottom: 2,
-  },
-  appVersion: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    fontWeight: "600",
-    marginBottom: 12,
-  },
-  appDescription: {
-    fontSize: 13,
-    color: COLORS.textMuted,
-    textAlign: "center",
-    lineHeight: 18,
-    fontWeight: "500",
-  },
-  sectionHeaderTitle: {
-    fontSize: 10,
-    fontWeight: "800",
-    color: COLORS.textLight,
-    letterSpacing: 1,
-    marginBottom: 10,
-    marginLeft: 4,
-  },
-  cardGroup: {
-    backgroundColor: COLORS.cardBg,
+  headerTitle: { fontSize: 17, fontWeight: "700", color: "#1F1A1C" },
+  content: { padding: 20 },
+  card: {
+    backgroundColor: "#FFFFFF",
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    overflow: "hidden",
-    elevation: 1,
-    shadowColor: COLORS.textMain,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-  },
-  featureItem: {
-    flexDirection: "row",
+    borderColor: "#EFEAEB",
+    padding: 24,
     alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
   },
-  featureIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: COLORS.inputBg,
+  logoWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: "#FDF0F4",
     alignItems: "center",
     justifyContent: "center",
+    marginBottom: 12,
   },
-  featureInfo: {
-    flex: 1,
+  title: { fontSize: 22, fontWeight: "800", color: "#1F1A1C" },
+  subtitle: {
+    fontSize: 10,
+    letterSpacing: 2,
+    color: "#A1A1AA",
+    marginTop: 2,
+    textTransform: "uppercase",
   },
-  featureTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: COLORS.textMain,
-    marginBottom: 2,
+  desc: {
+    marginTop: 16,
+    fontSize: 13,
+    lineHeight: 20,
+    color: "#6B6468",
+    textAlign: "center",
   },
-  featureDesc: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    lineHeight: 16,
-    fontWeight: "500",
-  },
+  version: { marginTop: 16, fontSize: 11, color: "#8C8388" },
 });
