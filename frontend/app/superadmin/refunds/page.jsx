@@ -111,7 +111,7 @@ const STATUS_META = {
 const STATUS_OPTIONS = ["requested", "processed", "rejected"];
 
 const REFUND_METHOD_LABEL = {
-  original_payment: "Dana ke rekening asal (via Midtrans)",
+  original_payment: "Dana ke rekening asal",
   bank_transfer: "Transfer Bank",
   wallet_credit: "Saldo / Wallet Credit",
 };
@@ -482,7 +482,6 @@ function RefundDetailModal({
 
   const meta = statusMeta(refund.status);
   const isPending = refund.status === "requested";
-  const canAutoApprove = refund.refund_method === "original_payment";
   const payment = refund.payment_info;
 
   return (
@@ -508,12 +507,7 @@ function RefundDetailModal({
             <button
               type="button"
               onClick={onApprove}
-              disabled={processing || !canAutoApprove}
-              title={
-                !canAutoApprove
-                  ? "Hanya bisa disetujui otomatis untuk metode original_payment"
-                  : undefined
-              }
+              disabled={processing}
               className={adminClasses.btnPrimary}
             >
               {processing && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -676,11 +670,6 @@ function RefundDetailModal({
           <div className="rounded-xl border border-[#3A252D]/12 bg-[#FDF7F7] px-3.5 py-2.5 text-sm font-medium text-[#3A252D]">
             {REFUND_METHOD_LABEL[refund.refund_method] || refund.refund_method}
           </div>
-          {isPending && !canAutoApprove && (
-            <p className="mt-1.5 text-xs text-amber-700">
-              Persetujuan otomatis via Midtrans hanya berlaku untuk metode &quot;Dana ke rekening asal&quot;. Metode ini perlu diproses manual di luar sistem.
-            </p>
-          )}
         </div>
       </div>
     </AdminModal>
@@ -921,44 +910,24 @@ export default function RefundManagementPage() {
   };
 
   const handleApprove = async () => {
-    if (!selectedRefund || approvalInFlightRef.current) return;
-    approvalInFlightRef.current = true;
-    setProcessing(true);
-    setActionNotice(null);
-    try {
-      const res = await apiFetch(`${REFUNDS_ENDPOINT}/${selectedRefund.id}/approve`, {
-        method: "POST",
-      });
-      if (res?.status === "pending") {
-        setActionNotice({
-          type: "warning",
-          message:
-            "Midtrans mungkin telah menerima refund, tetapi status lokal belum tersimpan. Periksa status refund sebelum mencoba kembali.",
-        });
-        return;
-      }
-      const updated = res?.data?.refund;
-      if (!updated || String(updated.id) !== String(selectedRefund.id)) {
-        throw new Error("Respons persetujuan refund tidak sesuai.");
-      }
-      setDetailOpen(false);
-      setSelectedRefund(null);
-      setActionNotice({
-        type: "success",
-        message: "Refund berhasil disetujui. Data refund telah diperbarui.",
-      });
-      refreshRefunds();
-    } catch {
-      setActionNotice({
-        type: "error",
-        message:
-          "Persetujuan refund gagal atau statusnya belum dapat dipastikan. Periksa status refund sebelum mencoba kembali.",
-      });
-    } finally {
-      approvalInFlightRef.current = false;
-      setProcessing(false);
-    }
-  };
+  if (!selectedRefund || approvalInFlightRef.current) return;
+  if (!window.confirm("Dana sudah ditransfer ke pembeli? Tiket akan dinonaktifkan.")) return;
+  approvalInFlightRef.current = true;
+  setProcessing(true);
+  setActionNotice(null);
+  try {
+    const res = await apiFetch(`${REFUNDS_ENDPOINT}/${selectedRefund.id}/approve`, { method: "POST" });
+    setDetailOpen(false);
+    setSelectedRefund(null);
+    setActionNotice({ type: "success", message: res.message });
+    refreshRefunds();
+  } catch (err) {
+    setActionNotice({ type: "error", message: err.message });
+  } finally {
+    approvalInFlightRef.current = false;
+    setProcessing(false);
+  }
+};
 
   const handleReject = async () => {
     if (!selectedRefund) return;
@@ -1058,7 +1027,7 @@ export default function RefundManagementPage() {
               label="Nominal Diproses"
               value={formatRupiah(
                 refunds
-                  .filter((r) => r.status === "processed")
+                  .filter((r) => r.status === "Direfund")
                   .reduce((sum, r) => sum + Number(r.amount || 0), 0)
               )}
               tone="success"

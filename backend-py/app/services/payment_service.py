@@ -4,6 +4,10 @@ import requests
 from flask import current_app
 
 
+# Set to True only to test Midtrans direct refund for QRIS payments.
+USE_DIRECT_REFUND = False
+
+
 class MidtransConfigurationError(RuntimeError):
     def __init__(self, reason, diagnostics):
         super().__init__(reason)
@@ -102,17 +106,10 @@ def should_simulate_refund():
     return mock_refund
 
 
-def create_snap_transaction(
-    order_id,
-    gross_amount,
-    customer,
-    expiry=None,
-):
-
+def create_snap_transaction(order_id, gross_amount, customer, expiry=None):
     snap = get_midtrans_client()
 
-    # URL tujuan setelah user selesai bayar di Midtrans.
-    # Sesuaikan base URL dengan alamat frontend kamu.
+    # Page the user returns to after paying.
     frontend_base = (
         current_app.config.get("FRONTEND_BASE_URL")
         or "http://localhost:3000"
@@ -121,21 +118,17 @@ def create_snap_transaction(
     parameter = {
         "transaction_details": {
             "order_id": str(order_id),
-            "gross_amount": int(gross_amount)
+            "gross_amount": int(gross_amount),
         },
-
         "credit_card": {
-            "secure": True
+            "secure": True,
         },
-
         "customer_details": {
             "first_name": customer.get("first_name"),
             "last_name": customer.get("last_name"),
             "email": customer.get("email"),
             "phone": customer.get("phone"),
         },
-
-        # >>> TAMBAHKAN INI <<<
         "callbacks": {
             "finish": f"{frontend_base}/user/orders",
             "error": f"{frontend_base}/user/orders",
@@ -146,44 +139,44 @@ def create_snap_transaction(
     if expiry is not None:
         parameter["expiry"] = expiry
 
-    transaction = snap.create_transaction(parameter)
-    return transaction
+    return snap.create_transaction(parameter)
 
 
-def get_transaction_status(
-    order_number
-):
-
+def get_transaction_status(order_number):
     snap = get_midtrans_client()
-
-    return snap.transactions.status(
-        order_number
-    )
+    return snap.transactions.status(order_number)
 
 
-def refund_transaction(
-    transaction_id,
-    refund_key,
-    amount,
-    reason=None
-):
-
+def refund_transaction(transaction_id, refund_key, amount, reason=None):
     snap = get_midtrans_client()
 
     refund_parameter = {
         "refund_key": refund_key,
-
         "amount": int(amount),
-
-        "reason": (
-            reason
-            or "Customer refund"
-        )
+        "reason": reason or "Customer refund",
     }
 
-    refund = snap.transactions.refund(
-        transaction_id,
-        refund_parameter
+    send_refund = (
+        snap.transactions.refundDirect
+        if USE_DIRECT_REFUND
+        else snap.transactions.refund
     )
 
-    return refund
+    try:
+        response = send_refund(transaction_id, refund_parameter)
+    except midtransclient.MidtransAPIError as error:
+        current_app.logger.error(
+            "Midtrans refund error; refund_key=%s direct=%s response=%s",
+            refund_key,
+            USE_DIRECT_REFUND,
+            error.api_response_dict,
+        )
+        raise
+
+    current_app.logger.warning(
+        "Midtrans refund response; refund_key=%s direct=%s response=%s",
+        refund_key,
+        USE_DIRECT_REFUND,
+        response,
+    )
+    return response

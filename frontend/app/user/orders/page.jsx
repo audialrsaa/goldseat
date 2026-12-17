@@ -170,7 +170,7 @@ function UserOrdersContent() {
     if (!payment?.can_request) return;
     setRefundTarget({ order, payment });
     setRefundReason("");
-    setRefundAmount("");
+    setRefundAmount(String(payment.max_request_amount));
     setRefundError("");
     setConfirmationOpen(false);
   }
@@ -229,7 +229,7 @@ function UserOrdersContent() {
             payment_id: refundTarget.payment.id,
             reason: refundReason.trim(),
             amount: Number(refundAmount),
-            refund_method: "original_payment",
+            refund_method: "bank_transfer",
           }),
         }
       );
@@ -734,6 +734,7 @@ function UserOrdersContent() {
                   </label>
                   <input
                     id="refund-amount"
+                    readOnly
                     type="number"
                     inputMode="numeric"
                     min="1"

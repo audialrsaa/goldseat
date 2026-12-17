@@ -19,6 +19,7 @@ const STATUS_META: Record<string, { label: string; color: string; bg: string }> 
   pending: { label: "Menunggu pembayaran", color: "#B45309", bg: "#fffbeb" },
   cancelled: { label: "Dibatalkan", color: "#be123c", bg: "#fff1f2" },
   expired: { label: "Kedaluwarsa", color: "#8C8388", bg: "#F3F4F6" },
+  refunded: { label: "Sudah Refund", color: "#6D28D9", bg: "#F5F3FF" },
 };
 
 function getStatus(status?: string) {
