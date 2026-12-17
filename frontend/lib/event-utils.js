@@ -51,7 +51,8 @@ export function formatEventTime(ev) {
 }
 
 export function formatPrice(price) {
-  return price ? `Rp ${Number(price).toLocaleString("id-ID")}` : null;
+  if (price == null || price === "" || !Number.isFinite(Number(price))) return null;
+  return `Rp ${Number(price).toLocaleString("id-ID")}`;
 }
 
 /** True kalau tanggal event sudah lewat (sebelum hari ini). */

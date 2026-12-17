@@ -1,5 +1,5 @@
 // src/app/user/payment/[id].tsx
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -21,7 +21,10 @@ import {
   cancelOrder,
   type OrderSummary,
 } from "../../lib/orderService";
-import { createPayment } from "../../lib/paymentService";
+import {
+  createPayment,
+  getPaymentStatus,
+} from "../../lib/paymentService";
 
 const COLORS = {
   primary: "#F191AC",
@@ -30,7 +33,7 @@ const COLORS = {
   bg: "#F8F9FA",
   cardBg: "#FFFFFF",
   textMain: "#1F1A1C",
-  textMuted: "#8C8388",
+  textMuted: "#111111",
   border: "#EFEAEB",
   white: "#FFFFFF",
   error: "#DC2626",
@@ -77,6 +80,41 @@ function formatCountdown(totalSeconds: number | null) {
   return `${pad(m)}:${pad(s)}`;
 }
 
+async function recoverPaymentSession(orderId: number) {
+  let summary = await getOrderSummary(orderId);
+  if (summary.order.status !== "pending") {
+    return { summary, redirectUrl: "", message: "" };
+  }
+
+  const savedPayment = [...(summary.order.payments ?? [])]
+    .reverse()
+    .find((payment) => payment.status === "pending" && payment.redirect_url);
+  if (savedPayment?.redirect_url) {
+    return { summary, redirectUrl: savedPayment.redirect_url, message: "" };
+  }
+
+  try {
+    const session = await createPayment(orderId);
+    if (session.freeOrder) {
+      summary = await getOrderSummary(orderId);
+      return { summary, redirectUrl: "", message: "" };
+    }
+    return {
+      summary,
+      redirectUrl: session.redirectUrl || "",
+      message: session.redirectUrl
+        ? ""
+        : session.message || "Sesi pembayaran masih disiapkan atau diverifikasi.",
+    };
+  } catch (error: any) {
+    return {
+      summary,
+      redirectUrl: "",
+      message: error?.message || "Pembayaran belum siap. Silakan coba lagi.",
+    };
+  }
+}
+
 export default function UserPaymentScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const orderId = Number(Array.isArray(id) ? id[0] : id);
@@ -89,108 +127,54 @@ export default function UserPaymentScreen() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [checking, setChecking] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const cancelledRef = useRef(false);
+  const retryingRef = useRef(false);
   const checkScale = useRef(new Animated.Value(0)).current;
-  const retryCountRef = useRef(0);
 
   const handleBack = () => {
     if (navigation.canGoBack()) router.back();
     else router.replace("/(tabs)" as Href);
   };
 
-  // Load order + create payment session
-  useEffect(() => {
-    let active = true;
-
-    async function tryCreatePayment() {
-      try {
-        const session = await createPayment(orderId);
-        if (!active) return;
-
-        if (session.freeOrder) {
-          const fresh = await getOrderSummary(orderId);
-          if (active) setSummary(fresh);
-          return;
-        }
-
-        if (session.pending) {
-          setMessage(
-            session.message ||
-              "Sesi pembayaran sedang direkonsiliasi. Mohon tunggu..."
-          );
-          return;
-        }
-
-        const url = session.redirectUrl || "";
-        if (!url) {
-          setMessage("Link pembayaran belum tersedia. Mencoba lagi...");
-          return;
-        }
-
-        setRedirectUrl(url);
-        setMessage("");
-      } catch (e: any) {
-        if (active) setMessage(e?.message || "Gagal membuat sesi pembayaran");
-      }
+  const retryPayment = useCallback(async () => {
+    if (retryingRef.current) return;
+    retryingRef.current = true;
+    setRetrying(true);
+    setMessage("");
+    try {
+      const result = await recoverPaymentSession(orderId);
+      setSummary(result.summary);
+      setRedirectUrl(result.redirectUrl);
+      setMessage(result.message);
+    } catch (e: any) {
+      setError(e?.message || "Gagal memuat status pesanan");
+    } finally {
+      retryingRef.current = false;
+      setRetrying(false);
     }
-
-    async function load() {
-      try {
-        const data = await getOrderSummary(orderId);
-        if (!active) return;
-        setSummary(data);
-
-        if (data.order.status === "pending") {
-          await tryCreatePayment();
-        }
-      } catch (e: any) {
-        if (active) setError(e?.message || "Gagal memuat pembayaran");
-      }
-    }
-
-    load();
-    return () => {
-      active = false;
-    };
   }, [orderId]);
 
-  // Polling status order + coba createPayment lagi kalau redirectUrl belum ada
+  // Load order and restore or create its existing payment session.
   useEffect(() => {
-    if (!summary || summary.order.status !== "pending") return undefined;
+    setSummary(null);
+    setRedirectUrl("");
+    setError("");
+    setMessage("");
+    cancelledRef.current = false;
+    retryPayment();
+  }, [retryPayment]);
 
-    const timer = setInterval(async () => {
-      try {
-        const fresh = await getOrderSummary(orderId);
-        if (fresh.order.status !== "pending") {
-          setSummary(fresh);
-          return;
-        }
-
-        if (!redirectUrl && retryCountRef.current < 10) {
-          retryCountRef.current += 1;
-          try {
-            const session = await createPayment(orderId);
-            if (session.redirectUrl) {
-              setRedirectUrl(session.redirectUrl);
-              setMessage("");
-            } else if (session.pending) {
-              setMessage(
-                session.message ||
-                  "Sesi pembayaran sedang direkonsiliasi. Mohon tunggu..."
-              );
-            }
-          } catch {
-            // diam
-          }
-        }
-      } catch {
-        // diam
-      }
-    }, 3000);
+  // Retry the same idempotent backend operation while a pending link is missing.
+  useEffect(() => {
+    if (!summary || summary.order.status !== "pending" || redirectUrl) {
+      return undefined;
+    }
+    const timer = setInterval(retryPayment, 3000);
 
     return () => clearInterval(timer);
-  }, [orderId, summary?.order.status, redirectUrl]);
+  }, [retryPayment, summary?.order.status, redirectUrl]);
 
   // Countdown
   const expiredAt = parseExpiredAt((summary?.order as any)?.expired_at);
@@ -234,10 +218,19 @@ export default function UserPaymentScreen() {
     setChecking(true);
     setMessage("");
     try {
+      const paymentStatus = await getPaymentStatus(orderId);
       const fresh = await getOrderSummary(orderId);
       setSummary(fresh);
-      if (fresh.order.status === "pending") {
-        setMessage("Pembayaran belum kami terima. Coba lagi sebentar.");
+      const savedPayment = [...(fresh.order.payments ?? [])]
+        .reverse()
+        .find((payment) => payment.status === "pending" && payment.redirect_url);
+      if (savedPayment?.redirect_url) {
+        setRedirectUrl(savedPayment.redirect_url);
+      }
+      if (paymentStatus.pending) {
+        setMessage(paymentStatus.message);
+      } else if (fresh.order.status === "pending") {
+        setMessage("Pembayaran masih menunggu konfirmasi Midtrans.");
       }
     } catch (e: any) {
       setMessage(e?.message || "Tidak dapat memeriksa status");
@@ -276,10 +269,10 @@ export default function UserPaymentScreen() {
         </TouchableOpacity>
         <Text style={styles.errorText}>{error}</Text>
         <TouchableOpacity
-          onPress={() => router.replace("/(tabs)" as Href)}
+          onPress={() => router.replace("/orders" as Href)}
           style={{ marginTop: 16 }}
         >
-          <Text style={styles.linkText}>Ke Beranda</Text>
+          <Text style={styles.linkText}>Kembali ke Pesanan Saya</Text>
         </TouchableOpacity>
       </View>
     );
@@ -370,6 +363,12 @@ export default function UserPaymentScreen() {
                 </Text>
               </View>
             </View>
+            <TouchableOpacity
+              onPress={() => router.replace("/orders" as Href)}
+              style={{ alignSelf: "center", marginTop: 16, padding: 8 }}
+            >
+              <Text style={styles.linkText}>Lihat Pesanan Saya</Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
 
@@ -571,11 +570,21 @@ export default function UserPaymentScreen() {
             </Text>
           )}
 
+          {!redirectUrl && (
+            <ActivityIndicator
+              size="small"
+              color={COLORS.primaryDark}
+              style={{ marginBottom: 8 }}
+            />
+          )}
           <Text style={styles.payNote}>
             {redirectUrl
               ? "Halaman Midtrans terbuka di tab baru. Setelah membayar, kembali ke sini."
-              : "Sedang menyiapkan sesi pembayaran ke Midtrans..."}
+              : "Sedang menyiapkan pembayaran Anda."}
           </Text>
+          {!redirectUrl && message ? (
+            <Text style={styles.payMessage}>{message}</Text>
+          ) : null}
 
           <TouchableOpacity
             disabled={!redirectUrl}
@@ -593,12 +602,29 @@ export default function UserPaymentScreen() {
               style={styles.primaryBtnGradientFull}
             >
               <Text style={styles.primaryBtnText}>
-                {redirectUrl
-                  ? "Buka Halaman Pembayaran"
-                  : "Menyiapkan pembayaran..."}
+                {redirectUrl ? "Buka Halaman Pembayaran" : "Menyiapkan pembayaran..."}
               </Text>
             </LinearGradient>
           </TouchableOpacity>
+
+          {!redirectUrl && (
+            <TouchableOpacity
+              onPress={retryPayment}
+              disabled={retrying}
+              style={styles.secondaryBtnFull}
+              activeOpacity={0.8}
+            >
+              <Ionicons
+                name="refresh"
+                size={16}
+                color={COLORS.primaryDark}
+                style={{ marginRight: 8 }}
+              />
+              <Text style={styles.secondaryBtnText}>
+                {retrying ? "Memeriksa..." : "Coba Lagi"}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           <TouchableOpacity
             onPress={handleCheck}
@@ -650,7 +676,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     paddingVertical: 6,
   },
-  backText: { fontSize: 13, fontWeight: "600", color: COLORS.textMuted },
+  backText: { fontSize: 13, fontWeight: "600", color: COLORS.textMain },
 
   heroArea: { alignItems: "center", paddingHorizontal: 28, paddingBottom: 20 },
   checkCircle: { marginTop: 24, marginBottom: 16 },
@@ -682,7 +708,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 13,
-    color: COLORS.textMuted,
+    color: COLORS.textMain,
     textAlign: "center",
     lineHeight: 20,
     maxWidth: 310,
@@ -713,7 +739,7 @@ const styles = StyleSheet.create({
     color: COLORS.textMain,
     marginBottom: 4,
   },
-  eventDate: { fontSize: 12, color: COLORS.textMuted, fontWeight: "500" },
+  eventDate: { fontSize: 12, color: COLORS.textMain, fontWeight: "500" },
 
   detailsCard: {
     backgroundColor: COLORS.cardBg,
@@ -729,7 +755,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   divider: { height: 1, backgroundColor: COLORS.border, marginVertical: 10 },
-  detailLabel: { fontSize: 13, color: COLORS.textMuted, fontWeight: "500" },
+  detailLabel: { fontSize: 13, color: COLORS.textMain, fontWeight: "500" },
   detailValue: { fontSize: 13, color: COLORS.textMain, fontWeight: "700" },
   detailLabelStrong: { fontSize: 14, color: COLORS.textMain, fontWeight: "700" },
   detailValueStrong: {
@@ -794,14 +820,14 @@ const styles = StyleSheet.create({
   },
   paySub: {
     fontSize: 13,
-    color: COLORS.textMuted,
+    color: COLORS.textMain,
     textAlign: "center",
     marginBottom: 10,
   },
   payCountdown: { fontSize: 13, color: COLORS.primaryDark, marginBottom: 10 },
   payNote: {
     fontSize: 13,
-    color: COLORS.textMuted,
+    color: COLORS.textMain,
     textAlign: "center",
     lineHeight: 20,
     marginBottom: 18,
@@ -831,7 +857,7 @@ const styles = StyleSheet.create({
   payMessage: {
     marginTop: 12,
     fontSize: 12,
-    color: COLORS.textMuted,
+    color: COLORS.textMain,
     textAlign: "center",
   },
 

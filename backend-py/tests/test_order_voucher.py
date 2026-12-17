@@ -44,6 +44,7 @@ from app.routes.refund import refund_bp
 from app.routes.ticket import ticket_bp
 from app.controllers.order_item_controller import recalculate_order_total
 from app.services.reservation_service import reserve_payment_inventory
+from app.services.expiration_service import expire_pending_orders
 from app.utils.event_time import jakarta_now
 
 
@@ -295,6 +296,7 @@ class OrderVoucherTests(unittest.TestCase):
         transaction_status,
         fraud_status=None,
         payment_type="bank_transfer",
+        signature_override=None,
     ):
         gateway_order_id = payment.gateway_order_id or payment.order.order_number
         status_code = "200"
@@ -311,7 +313,7 @@ class OrderVoucherTests(unittest.TestCase):
             "order_id": gateway_order_id,
             "status_code": status_code,
             "gross_amount": gross_amount,
-            "signature_key": signature,
+            "signature_key": signature_override or signature,
             "transaction_status": transaction_status,
             "transaction_id": f"txn-{payment.id}",
             "payment_type": payment_type,
@@ -351,6 +353,20 @@ class OrderVoucherTests(unittest.TestCase):
             Voucher.query.filter_by(code="SAVE10").first().id,
         )
         self.assertEqual(float(order.total), 18500)
+
+    def test_order_summary_uses_backend_rupiah_rounding_for_subtotal(self):
+        item = OrderItem.query.filter_by(order_id=self.order.id).one()
+        item.price = Decimal("1000.50")
+        item.qty = 1
+        db.session.commit()
+
+        response = self.client.get(
+            f"/api/orders/{self.order.id}",
+            headers=self._headers(self.user_token),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["data"]["subtotal"], 1001)
 
     def test_unknown_voucher_code_is_rejected(self):
         response = self._apply("DOES-NOT-EXIST")
@@ -614,6 +630,72 @@ class OrderVoucherTests(unittest.TestCase):
         self.assertEqual(claim.payment_id, payment.id)
         self.assertEqual(Ticket.query.count(), 0)
 
+    def test_existing_pending_payment_link_is_restored_without_duplicate_session(self):
+        created = self._create_payment_session()
+        self.assertEqual(created.status_code, 201)
+        redirect_url = created.get_json()["data"]["redirect_url"]
+        payment_id = created.get_json()["data"]["payment"]["id"]
+
+        resumed = self._create_payment_session()
+        order_detail = self.client.get(
+            f"/api/orders/{self.order.id}",
+            headers=self._headers(self.user_token),
+        )
+
+        self.assertEqual(resumed.status_code, 200)
+        self.assertEqual(resumed.get_json()["data"]["redirect_url"], redirect_url)
+        self.assertEqual(
+            order_detail.get_json()["data"]["payments"][-1]["redirect_url"],
+            redirect_url,
+        )
+        self.assertEqual(
+            Payment.query.filter_by(order_id=self.order.id, provider="midtrans").count(),
+            1,
+        )
+        self.assertEqual(
+            resumed.get_json()["data"]["payment"]["id"],
+            payment_id,
+        )
+
+    def test_midtrans_amount_uses_recalculated_order_total_after_voucher(self):
+        self._create_voucher()
+        self.assertEqual(self._apply().status_code, 200)
+
+        order = db.session.get(Order, self.order.id)
+        order.total = Decimal("999999")
+        db.session.commit()
+
+        class SnapClient:
+            parameter = None
+
+            def create_transaction(self, parameter):
+                self.parameter = parameter
+                return {
+                    "token": f"snap-{order.id}",
+                    "redirect_url": f"https://midtrans.test/{order.id}",
+                }
+
+        snap_client = SnapClient()
+        with patch(
+            "app.services.payment_service.get_midtrans_client",
+            return_value=snap_client,
+        ):
+            response = self.client.post(
+                "/api/payments/create",
+                json={"order_id": order.id, "total": 1},
+                headers=self._headers(self.user_token),
+            )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            snap_client.parameter["transaction_details"]["gross_amount"],
+            18000,
+        )
+        payment = Payment.query.filter_by(provider="midtrans").one()
+        db.session.refresh(order)
+        self.assertEqual(payment.amount, Decimal("18000"))
+        self.assertEqual(order.total, Decimal("18000"))
+
     def test_booking_flow_creates_order_items_applies_voucher_then_reserves_at_checkout(self):
         voucher = self._create_voucher()
         order_response = self.client.post(
@@ -730,6 +812,126 @@ class OrderVoucherTests(unittest.TestCase):
         self.assertEqual(
             db.session.get(TicketCategory, self.ticket_category.id).sold,
             2,
+        )
+
+    def test_invalid_midtrans_signature_is_rejected_without_state_change(self):
+        create_response = self._create_payment_session()
+        self.assertEqual(create_response.status_code, 201)
+        payment = db.session.get(
+            Payment,
+            create_response.get_json()["data"]["payment"]["id"],
+        )
+
+        response = self._notify_payment(
+            payment,
+            "settlement",
+            signature_override="invalid-signature",
+        )
+
+        self.assertEqual(response.status_code, 403)
+        db.session.expire_all()
+        self.assertEqual(db.session.get(Order, self.order.id).status, "pending")
+        self.assertEqual(db.session.get(Payment, payment.id).status, "pending")
+        self.assertEqual(Ticket.query.count(), 0)
+        self.assertEqual(
+            TicketReservation.query.filter_by(
+                payment_id=payment.id,
+                status="reserved",
+            ).count(),
+            1,
+        )
+
+    def test_payment_status_endpoint_syncs_gateway_and_checks_owner(self):
+        create_response = self._create_payment_session()
+        self.assertEqual(create_response.status_code, 201)
+        payment = db.session.get(
+            Payment,
+            create_response.get_json()["data"]["payment"]["id"],
+        )
+        gateway_order_id = payment.gateway_order_id
+        gateway_data = {
+            "order_id": gateway_order_id,
+            "gross_amount": str(int(payment.amount)),
+            "transaction_status": "pending",
+            "transaction_id": f"txn-{payment.id}",
+            "payment_type": "bank_transfer",
+        }
+
+        with patch(
+            "app.controllers.payment.payment_controller.get_transaction_status",
+            return_value=gateway_data,
+        ) as status_lookup:
+            response = self.client.get(
+                f"/api/payments/status?order_id={self.order.id}",
+                headers=self._headers(self.user_token),
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                response.get_json()["data"]["midtrans"]["transaction_status"],
+                "pending",
+            )
+            self.assertEqual(
+                db.session.get(Order, self.order.id).status,
+                "pending",
+            )
+
+            gateway_data["transaction_status"] = "settlement"
+            response = self.client.get(
+                f"/api/payments/status?order_id={self.order.id}",
+                headers=self._headers(self.user_token),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.session.get(Order, self.order.id).status, "paid")
+        self.assertEqual(db.session.get(Payment, payment.id).status, "success")
+        self.assertEqual(Ticket.query.count(), 2)
+        self.assertEqual(status_lookup.call_count, 2)
+
+        denied = self.client.get(
+            f"/api/payments/status?order_id={self.order.id}",
+            headers=self._headers(self.other_user_token),
+        )
+        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(status_lookup.call_count, 2)
+
+    def test_gateway_settlement_after_expiration_does_not_reactivate_order(self):
+        create_response = self._create_payment_session()
+        self.assertEqual(create_response.status_code, 201)
+        payment = db.session.get(
+            Payment,
+            create_response.get_json()["data"]["payment"]["id"],
+        )
+        self.order.expired_at = (
+            datetime.now(timezone.utc).replace(tzinfo=None)
+            - timedelta(seconds=1)
+        )
+        db.session.commit()
+
+        with patch(
+            "app.controllers.payment.payment_controller.get_transaction_status",
+            return_value={
+                "order_id": payment.gateway_order_id,
+                "gross_amount": str(int(payment.amount)),
+                "transaction_status": "settlement",
+                "transaction_id": f"txn-{payment.id}",
+                "payment_type": "bank_transfer",
+            },
+        ):
+            response = self.client.get(
+                f"/api/payments/status?order_id={self.order.id}",
+                headers=self._headers(self.user_token),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        db.session.expire_all()
+        self.assertEqual(db.session.get(Order, self.order.id).status, "expired")
+        payment = db.session.get(Payment, payment.id)
+        self.assertEqual(payment.status, "success")
+        self.assertIsNotNone(payment.late_settlement_at)
+        self.assertEqual(Ticket.query.count(), 0)
+        self.assertEqual(
+            db.session.get(TicketCategory, self.ticket_category.id).reserved,
+            0,
         )
 
     def test_late_settlement_with_existing_tickets_does_not_increase_sold(self):
@@ -862,7 +1064,7 @@ def test_late_settlement_with_existing_tickets_does_not_increase_sold(self):
     )
 
 
-    def test_expired_payment_releases_reservations_and_can_be_retried(self):
+    def test_expired_payment_releases_reservations_and_cannot_be_retried(self):
         voucher = self._create_voucher(quota=2)
         self.assertEqual(self._apply().status_code, 200)
         first_response = self._create_payment_session()
@@ -897,19 +1099,61 @@ def test_late_settlement_with_existing_tickets_does_not_increase_sold(self):
         )
 
         retry = self._create_payment_session()
-        self.assertEqual(retry.status_code, 201)
-        second_id = retry.get_json()["data"]["payment"]["id"]
-        self.assertNotEqual(first_id, second_id)
-        self.assertNotEqual(
-            first_response.get_json()["data"]["payment"]["gateway_order_id"],
-            retry.get_json()["data"]["payment"]["gateway_order_id"],
-        )
+        self.assertEqual(retry.status_code, 400)
+        self.assertEqual(retry.get_json()["order_status"], "expired")
         self.assertEqual(
             db.session.get(TicketCategory, self.ticket_category.id).reserved,
-            2,
+            0,
         )
-        self.assertEqual(claim.status, "reserved")
-        self.assertEqual(claim.payment_id, second_id)
+        self.assertEqual(claim.status, "released")
+
+    def test_local_expiration_releases_inventory_once_and_late_settlement_stays_closed(self):
+        voucher = self._create_voucher(quota=2)
+        self.assertEqual(self._apply().status_code, 200)
+        created = self._create_payment_session()
+        self.assertEqual(created.status_code, 201)
+        payment_id = created.get_json()["data"]["payment"]["id"]
+        payment = db.session.get(Payment, payment_id)
+        self.order.expired_at = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+
+        first_read = self.client.get(
+            f"/api/orders/{self.order.id}",
+            headers=self._headers(self.user_token),
+        )
+        self.assertEqual(first_read.status_code, 200)
+        self.assertEqual(first_read.get_json()["data"]["status"], "expired")
+        db.session.refresh(payment)
+        self.assertEqual(payment.status, "expired")
+        self.assertTrue(payment.raw_response["local_expiration"])
+        self.assertEqual(
+            db.session.get(TicketCategory, self.ticket_category.id).reserved,
+            0,
+        )
+        claim = VoucherClaim.query.filter_by(
+            voucher_id=voucher.id,
+            order_id=self.order.id,
+        ).one()
+        self.assertEqual(claim.status, "released")
+
+        self.assertEqual(expire_pending_orders(), 0)
+        self.assertEqual(
+            db.session.get(TicketCategory, self.ticket_category.id).reserved,
+            0,
+        )
+
+        late_callback = self._notify_payment(payment, "settlement")
+        self.assertEqual(late_callback.status_code, 200)
+        db.session.refresh(self.order)
+        db.session.refresh(payment)
+        self.assertEqual(self.order.status, "expired")
+        self.assertEqual(payment.status, "success")
+        self.assertIsNotNone(payment.late_settlement_at)
+        self.assertEqual(Ticket.query.count(), 0)
+        self.assertEqual(
+            db.session.get(TicketCategory, self.ticket_category.id).sold,
+            0,
+        )
 
     def test_ticket_quota_is_reserved_once_across_competing_checkouts(self):
         self.ticket_category.stock = 2

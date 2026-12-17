@@ -32,6 +32,15 @@ export type Order = {
   }[];
   expired_at: string | null;
   items: OrderItem[];
+  payments?: {
+    id: number;
+    provider: string;
+    status: string;
+    amount: number;
+    payment_method: string | null;
+    paid_at: string | null;
+    redirect_url?: string | null;
+  }[];
 };
 
 export type OrderVoucherSummary = {
@@ -166,6 +175,22 @@ export async function createOrderWithItem(params: {
   }
 
   return getOrder(order.id);
+}
+
+export async function updateOrderItem(
+  orderId: number,
+  itemId: number,
+  params: { ticketCategoryId: number; qty: number }
+): Promise<Order> {
+  await request(`${ENDPOINTS.orderItems.replace(/\/$/, "")}/${itemId}`, {
+    method: "PUT",
+    headers: await authHeaders(),
+    body: JSON.stringify({
+      ticket_category_id: params.ticketCategoryId,
+      qty: params.qty,
+    }),
+  });
+  return getOrder(orderId);
 }
 
 /** Order + data event + nama kategori tiap item, untuk layar checkout/confirmed/not-confirmed. */

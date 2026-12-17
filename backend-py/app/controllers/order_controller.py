@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from flask import request, jsonify
+from flask import request, jsonify, current_app
 
 from flask_jwt_extended import (
     jwt_required,
@@ -23,11 +23,13 @@ from app.models.event import Event
 from app.models.voucher import Voucher
 from app.models.voucher_claim import VoucherClaim
 from app.controllers.order_item_controller import (
+    calculate_order_event_subtotals,
     order_can_be_modified,
     reopen_order_for_edit,
     recalculate_order_total,
 )
 from app.services.reservation_service import release_payment_reservations
+from app.services.expiration_service import expire_pending_orders
 from app.controllers.payment.payment_controller import sync_payment_with_gateway
 
 
@@ -77,6 +79,18 @@ def get_orders():
 def get_my_orders():
 
     user_id = get_jwt_identity()
+
+    try:
+        expire_pending_orders(user_id=user_id)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "Gagal meng-expire order user sebelum menampilkan pesanan"
+        )
+        return jsonify({
+            "status": "error",
+            "message": "Gagal memeriksa status kedaluwarsa pesanan",
+        }), 500
 
     orders = (
         Order.query
@@ -214,6 +228,21 @@ def get_my_orders():
         order_refundable = order.status in ("paid", "partially_refunded")
         order_data = order.to_dict()
         order_data["event_items"] = event_items_by_order.get(order.id, [])
+        order_data["payments"] = [
+            {
+                "id": payment.id,
+                "provider": payment.provider,
+                "status": payment.status,
+                "amount": float(payment.amount),
+                "payment_method": payment.payment_method,
+                "paid_at": (
+                    payment.paid_at.isoformat()
+                    if payment.paid_at
+                    else None
+                ),
+            }
+            for payment in order_payments
+        ]
         order_data["ticket_status_counts"] = ticket_statuses_by_order.get(
             order.id,
             {},
@@ -327,6 +356,18 @@ def get_order(id):
 
     user_id = get_jwt_identity()
 
+    try:
+        expire_pending_orders(order_id=id, user_id=user_id)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "Gagal meng-expire order sebelum menampilkan detail"
+        )
+        return jsonify({
+            "status": "error",
+            "message": "Gagal memeriksa status kedaluwarsa pesanan",
+        }), 500
+
     order = db.session.get(
         Order,
         id
@@ -350,16 +391,43 @@ def get_order(id):
             "message": "Anda tidak memiliki akses ke order ini"
         }), 403
 
+    try:
+        event_subtotals = calculate_order_event_subtotals(order.items)
+    except ValueError as error:
+        return jsonify({
+            "status": "error",
+            "message": str(error),
+        }), 409
+
     order_data = order.to_dict()
     order_data["subtotal"] = float(
-        sum(
-            (
-                Decimal(str(item.price)) * item.qty
-                for item in order.items
-            ),
-            Decimal("0")
-        )
+        sum(event_subtotals.values(), Decimal("0"))
     )
+    order_data["payments"] = [
+        {
+            "id": payment.id,
+            "provider": payment.provider,
+            "status": payment.status,
+            "amount": float(payment.amount),
+            "payment_method": payment.payment_method,
+            "paid_at": payment.paid_at.isoformat() if payment.paid_at else None,
+            "redirect_url": (
+                (
+                    payment.raw_response.get("redirect_url")
+                    or payment.raw_response.get("payment_url")
+                    or payment.raw_response.get("snap_redirect_url")
+                    or payment.raw_response.get("snap_url")
+                )
+                if payment.status == "pending"
+                and isinstance(payment.raw_response, dict)
+                else None
+            ),
+        }
+        for payment in Payment.query
+        .filter_by(order_id=order.id)
+        .order_by(Payment.id.asc())
+        .all()
+    ]
     return jsonify({
         "status": "success",
         "data": order_data

@@ -3,9 +3,10 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  ArrowLeft,
   CalendarDays,
   CheckCircle2,
   Clock3,
@@ -124,6 +125,7 @@ function OrderSkeleton() {
 }
 
 function UserOrdersContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const highlightedOrderId = searchParams.get("orderId");
 
@@ -137,6 +139,12 @@ function UserOrdersContent() {
   const [refundSuccess, setRefundSuccess] = useState("");
   const [confirmationOpen, setConfirmationOpen] = useState(false);
   const [refundSubmitting, setRefundSubmitting] = useState(false);
+
+  const handleBack = () => {
+    const historyIndex = window.history.state?.idx;
+    if (Number.isInteger(historyIndex) && historyIndex > 0) router.back();
+    else router.replace("/user/events");
+  };
 
   const loadOrders = async () => {
     setLoading(true);
@@ -265,17 +273,27 @@ function UserOrdersContent() {
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-8">
       {/* Heading + Refresh */}
       <section className="mb-6 flex items-center justify-between gap-3">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={handleBack}
+            aria-label="Kembali"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#EFEAEB] bg-white text-[#111111]"
+          >
+            <ArrowLeft size={17} />
+          </button>
+          <div className="min-w-0">
           <h2 className="truncate text-xl font-bold text-[#1F1A1C]">
             Riwayat Pesanan
           </h2>
-          <p className="mt-0.5 text-sm text-[#8C8388]">
+          <p className="mt-0.5 text-sm text-[#111111]">
             {loading
               ? "Memuat pesanan..."
               : orders.length > 0
                 ? `${orders.length} pesanan tercatat`
                 : "Status pembayaran semua transaksimu ada di sini."}
           </p>
+          </div>
         </div>
 
         <button
@@ -330,7 +348,7 @@ function UserOrdersContent() {
           <p className="mt-3 text-sm font-medium text-[#1F1A1C]">
             Belum ada pesanan
           </p>
-          <p className="mt-1 text-xs text-[#8C8388]">
+          <p className="mt-1 text-xs text-[#111111]">
             Pesanan akan muncul di sini setelah kamu membeli tiket.
           </p>
           <Link
@@ -397,14 +415,14 @@ function UserOrdersContent() {
                           {status.label}
                         </span>
                       </div>
-                      <p className="mt-1.5 text-xs text-[#8C8388]">
+                      <p className="mt-1.5 text-xs text-[#111111]">
                         Transaksi {formatDateTime(order.created_at)} · {itemCount} kategori tiket
                       </p>
                     </div>
                   </div>
 
                   <div className="text-left sm:text-right">
-                    <span className="block text-[10px] font-medium uppercase tracking-wide text-[#8C8388]">
+                    <span className="block text-[10px] font-medium uppercase tracking-wide text-[#111111]">
                       Total pembayaran
                     </span>
                     <span className="text-base font-bold text-[#1F1A1C]">
@@ -415,7 +433,7 @@ function UserOrdersContent() {
 
                 <div className="mt-5 grid gap-5 border-t border-[#EFEAEB] pt-4 md:grid-cols-2">
                   <section>
-                    <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#6B6468]">
+                    <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#111111]">
                       <CalendarDays size={14} />
                       Event & tiket
                     </h3>
@@ -427,7 +445,7 @@ function UserOrdersContent() {
                             className="text-sm text-[#1F1A1C]"
                           >
                             <span className="font-medium">{item.event_title}</span>
-                            <span className="block text-xs text-[#8C8388]">
+                            <span className="block text-xs text-[#111111]">
                               {item.ticket_category_name} · {item.quantity} tiket
                               {item.event_date
                                 ? ` · ${formatEventDate(item.event_date)}`
@@ -437,11 +455,11 @@ function UserOrdersContent() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-sm text-[#8C8388]">
+                      <p className="text-sm text-[#111111]">
                         {itemCount} item tiket
                       </p>
                     )}
-                    <p className="mt-3 flex items-center gap-2 text-xs text-[#6B6468]">
+                    <p className="mt-3 flex items-center gap-2 text-xs text-[#111111]">
                       <Ticket size={14} />
                       {Object.entries(ticketCounts).length
                         ? Object.entries(ticketCounts)
@@ -455,7 +473,7 @@ function UserOrdersContent() {
                   </section>
 
                   <section>
-                    <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#6B6468]">
+                    <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#111111]">
                       <CreditCard size={14} />
                       Pembayaran
                     </h3>
@@ -487,7 +505,7 @@ function UserOrdersContent() {
                                   {paymentStatus.label}
                                 </span>
                               </div>
-                              <p className="mt-1 text-xs text-[#8C8388]">
+                              <p className="mt-1 text-xs text-[#111111]">
                                 {formatCurrency(payment.amount)}
                                 {payment.paid_at
                                   ? ` · Dibayar ${formatDateTime(payment.paid_at)}`
@@ -500,7 +518,7 @@ function UserOrdersContent() {
                                 </p>
                               ) : payment.can_request ? (
                                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                                  <span className="text-xs text-[#8C8388]">
+                                  <span className="text-xs text-[#111111]">
                                     Maks. {formatCurrency(payment.max_request_amount)} dapat diajukan
                                   </span>
                                   <button
@@ -520,7 +538,7 @@ function UserOrdersContent() {
                                   Refund sebelumnya perlu rekonsiliasi terlebih dahulu.
                                 </p>
                               ) : (
-                                <p className="mt-2 text-xs text-[#8C8388]">
+                                <p className="mt-2 text-xs text-[#111111]">
                                   Pembayaran ini belum memenuhi syarat refund.
                                 </p>
                               )}
@@ -529,7 +547,7 @@ function UserOrdersContent() {
                         })}
                       </ul>
                     ) : (
-                      <p className="text-sm text-[#8C8388]">
+                      <p className="text-sm text-[#111111]">
                         Informasi pembayaran belum tersedia.
                       </p>
                     )}
@@ -538,7 +556,7 @@ function UserOrdersContent() {
 
                 {(visibleRefunds.length > 0 || hasHiddenActiveRefund) && (
                   <section className="mt-5 border-t border-[#EFEAEB] pt-4">
-                    <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#6B6468]">
+                    <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[#111111]">
                       <FileText size={14} />
                       Pengajuan refund
                     </h3>
@@ -570,7 +588,7 @@ function UserOrdersContent() {
                         })}
                       </ul>
                     ) : (
-                      <p className="text-sm text-[#8C8388]">
+                      <p className="text-sm text-[#111111]">
                         Pengajuan refund sedang ditinjau.
                       </p>
                     )}
@@ -583,6 +601,13 @@ function UserOrdersContent() {
                     dukungan untuk rekonsiliasi.
                   </p>
                 )}
+
+                <Link
+                  href={`/user/orders/${order.id}`}
+                  className="mt-4 inline-flex text-sm font-semibold text-[#111111] underline decoration-[#F191AC] underline-offset-4 hover:text-[#C2607A]"
+                >
+                  Lihat detail pesanan
+                </Link>
               </div>
             );
           })}
@@ -628,32 +653,32 @@ function UserOrdersContent() {
                   </p>
                   <dl className="mt-3 space-y-2 text-sm">
                     <div className="flex justify-between gap-4">
-                      <dt className="text-[#8C8388]">Pesanan</dt>
+                      <dt className="text-[#111111]">Pesanan</dt>
                       <dd className="font-medium text-[#1F1A1C]">
                         {refundTarget.order.order_number}
                       </dd>
                     </div>
                     <div className="flex justify-between gap-4">
-                      <dt className="text-[#8C8388]">Pembayaran asal</dt>
+                      <dt className="text-[#111111]">Pembayaran asal</dt>
                       <dd className="font-medium text-[#1F1A1C]">
                         {formatCurrency(refundTarget.payment.amount)}
                       </dd>
                     </div>
                     <div className="flex justify-between gap-4">
-                      <dt className="text-[#8C8388]">Nominal diajukan</dt>
+                      <dt className="text-[#111111]">Nominal diajukan</dt>
                       <dd className="font-semibold text-[#1F1A1C]">
                         {formatCurrency(refundAmount)}
                       </dd>
                     </div>
                     <div className="border-t border-[#EFEAEB] pt-2">
-                      <dt className="text-[#8C8388]">Alasan</dt>
+                      <dt className="text-[#111111]">Alasan</dt>
                       <dd className="mt-1 whitespace-pre-wrap text-[#1F1A1C]">
                         {refundReason.trim()}
                       </dd>
                     </div>
                   </dl>
                 </div>
-                <p className="text-xs leading-relaxed text-[#6B6468]">
+                <p className="text-xs leading-relaxed text-[#111111]">
                   Permintaan akan ditinjau oleh tim SMEncore. Pengajuan ini
                   belum berarti refund telah disetujui atau diproses.
                 </p>
@@ -667,7 +692,7 @@ function UserOrdersContent() {
                     type="button"
                     onClick={() => setConfirmationOpen(false)}
                     disabled={refundSubmitting}
-                    className="border border-[#EFEAEB] px-4 py-2.5 text-sm font-medium text-[#6B6468] hover:bg-[#F8F6F6] disabled:opacity-50"
+                    className="border border-[#EFEAEB] px-4 py-2.5 text-sm font-medium text-[#111111] hover:bg-[#F8F6F6] disabled:opacity-50"
                   >
                     Kembali edit
                   </button>
@@ -689,13 +714,13 @@ function UserOrdersContent() {
                 <div className="border border-[#EFEAEB] p-4">
                   <div className="flex items-start justify-between gap-4">
                     <div>
-                      <p className="text-[11px] uppercase tracking-wide text-[#8C8388]">
+                      <p className="text-[11px] uppercase tracking-wide text-[#111111]">
                         Ringkasan pesanan
                       </p>
                       <p className="mt-1 font-mono text-sm font-semibold text-[#1F1A1C]">
                         {refundTarget.order.order_number}
                       </p>
-                      <p className="mt-1 text-xs text-[#6B6468]">
+                      <p className="mt-1 text-xs text-[#111111]">
                         {refundTarget.order.event_items
                           ?.map((item) => item.event_title)
                           .filter(Boolean)
@@ -703,19 +728,19 @@ function UserOrdersContent() {
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-[11px] uppercase tracking-wide text-[#8C8388]">
+                      <p className="text-[11px] uppercase tracking-wide text-[#111111]">
                         Pembayaran
                       </p>
                       <p className="mt-1 text-sm font-semibold text-[#1F1A1C]">
                         {formatCurrency(refundTarget.payment.amount)}
                       </p>
-                      <p className="text-xs text-[#8C8388]">
+                      <p className="text-xs text-[#111111]">
                         {refundTarget.payment.provider} ·{" "}
                         {refundTarget.payment.payment_method || "Metode asal"}
                       </p>
                     </div>
                   </div>
-                  <p className="mt-3 flex items-center gap-1.5 border-t border-[#EFEAEB] pt-3 text-xs text-[#6B6468]">
+                  <p className="mt-3 flex items-center gap-1.5 border-t border-[#EFEAEB] pt-3 text-xs text-[#111111]">
                     <Clock3 size={13} />
                     Dibayar{" "}
                     {formatDateTime(refundTarget.payment.paid_at)}
@@ -745,7 +770,7 @@ function UserOrdersContent() {
                     onChange={(event) => setRefundAmount(event.target.value)}
                     className="w-full border border-[#D8D2D4] px-3.5 py-3 text-sm outline-none focus:border-[#C2607A] focus:ring-2 focus:ring-[#F191AC]/20"
                   />
-                  <p className="mt-1.5 text-xs text-[#8C8388]">
+                  <p className="mt-1.5 text-xs text-[#111111]">
                     Sisa yang dapat diajukan:{" "}
                     {formatCurrency(refundTarget.payment.max_request_amount)}.
                     Nominal harus rupiah bulat; pengajuan penuh dapat ditolak
@@ -771,7 +796,7 @@ function UserOrdersContent() {
                   />
                 </div>
 
-                <div className="border-l-2 border-[#C2607A] bg-[#FDF7F9] px-3.5 py-3 text-xs leading-relaxed text-[#6B6468]">
+                <div className="border-l-2 border-[#C2607A] bg-[#FDF7F9] px-3.5 py-3 text-xs leading-relaxed text-[#111111]">
                   Refund dikembalikan ke metode pembayaran asal melalui
                   Midtrans. Pengajuan akan diperiksa dan belum langsung
                   memproses pengembalian dana.
@@ -786,7 +811,7 @@ function UserOrdersContent() {
                   <button
                     type="button"
                     onClick={closeRefundForm}
-                    className="border border-[#EFEAEB] px-4 py-2.5 text-sm font-medium text-[#6B6468] hover:bg-[#F8F6F6]"
+                    className="border border-[#EFEAEB] px-4 py-2.5 text-sm font-medium text-[#111111] hover:bg-[#F8F6F6]"
                   >
                     Batal
                   </button>
@@ -810,7 +835,7 @@ export default function UserOrdersPage() {
   return (
     <Suspense
       fallback={
-        <div className="p-8 text-sm text-[#8C8388]">Memuat pesanan...</div>
+        <div className="p-8 text-sm text-[#111111]">Memuat pesanan...</div>
       }
     >
       <UserOrdersContent />

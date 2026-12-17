@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata = {
-  title: "SMEncore Admin",
+  title: "SMEncore",
   description: "SMEncore Concert Management Dashboard",
 };
 

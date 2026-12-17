@@ -26,6 +26,7 @@ from app.models.payment import Payment
 from app.models.payment_reconciliation_event import PaymentReconciliationEvent
 from app.models.ticket import Ticket
 from app.models.user import User
+from app.controllers.order_item_controller import recalculate_order_total
 
 from app.services.payment_service import (
     create_snap_transaction,
@@ -41,6 +42,7 @@ from app.services.reservation_service import (
     release_payment_reservations,
     reserve_payment_inventory,
 )
+from app.services.expiration_service import expire_pending_orders
 
 from app.services.notification_service import (
     notify_payment_success,
@@ -148,6 +150,18 @@ def _merge_payment_response(payment, key, value):
         payment.raw_response = response
 
 
+def _payment_redirect_url(response):
+        if not isinstance(response, dict):
+            return None
+        url = (
+            response.get("redirect_url")
+            or response.get("payment_url")
+            or response.get("snap_redirect_url")
+            or response.get("snap_url")
+        )
+        return url if isinstance(url, str) and url.strip() else None
+
+
 def _has_valid_payment_retry(order, current_payment):
         candidates = (
             Payment.query
@@ -190,6 +204,10 @@ def _apply_gateway_status(order, payment, data):
         payment.payment_method = payment_method
 
     _merge_payment_response(payment, "notification", data)
+    if transaction_status != "pending" and isinstance(payment.raw_response, dict):
+        response = dict(payment.raw_response)
+        if response.pop("local_expiration", None) is not None:
+            payment.raw_response = response
 
     payment_success = (
         transaction_status == "settlement"
@@ -406,7 +424,12 @@ def sync_payment_with_gateway(payment_id):
         candidate = db.session.get(Payment, payment_id)
         if not candidate or candidate.provider != "midtrans":
             raise ValueError("Payment Midtrans tidak ditemukan")
-        if candidate.status != "pending":
+        locally_expired = (
+            candidate.status == "expired"
+            and isinstance(candidate.raw_response, dict)
+            and candidate.raw_response.get("local_expiration") is True
+        )
+        if candidate.status != "pending" and not locally_expired:
             return {
                 "transaction_status": candidate.status,
                 "payment": candidate,
@@ -447,6 +470,24 @@ def sync_payment_with_gateway(payment_id):
             )
             db.session.commit()
             raise RuntimeError("Respons gateway tidak sesuai dengan Payment")
+        transaction_id = gateway_data.get("transaction_id")
+        if (
+            candidate.transaction_id
+            and transaction_id
+            and candidate.transaction_id != transaction_id
+        ):
+            _record_reconciliation_event(
+                "gateway_transaction_id_mismatch",
+                data=gateway_data,
+                order=order,
+                payment=candidate,
+                gateway_order_id=gateway_order_id,
+                details={
+                    "expected_transaction_id": candidate.transaction_id,
+                },
+            )
+            db.session.commit()
+            raise RuntimeError("Transaction ID gateway tidak sesuai")
 
         locked_order = (
             Order.query
@@ -782,6 +823,18 @@ def create_payment():
             "message": "Order ID tidak valid"
         }), 400
 
+    try:
+        expire_pending_orders(order_id=order_id, user_id=user_id)
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "Gagal memeriksa expiration sebelum membuat pembayaran"
+        )
+        return jsonify({
+            "status": "error",
+            "message": "Gagal memeriksa status order",
+        }), 500
+
     order = (
         Order.query
         .filter_by(id=order_id)
@@ -844,6 +897,7 @@ def create_payment():
 
         response = existing_payment.raw_response or {}
         session_state = response.get("session_state")
+        redirect_url = _payment_redirect_url(response)
         if order.expired_at and order.expired_at < datetime.utcnow():
             return jsonify({
                 "status": "pending",
@@ -853,14 +907,14 @@ def create_payment():
                 ),
                 "data": {"payment": existing_payment.to_dict()},
             }), 202
-        if response.get("token") or response.get("redirect_url"):
+        if redirect_url:
             return jsonify({
                 "status": "success",
                 "message": "Payment untuk order ini sudah dibuat",
                 "data": {
                     "payment": existing_payment.to_dict(),
                     "snap_token": response.get("token"),
-                    "redirect_url": response.get("redirect_url"),
+                    "redirect_url": redirect_url,
                 },
             }), 200
         if session_state in ("creating", "unknown", "gateway_pending"):
@@ -906,7 +960,7 @@ def create_payment():
         }), 409
 
     retryable_terminal = (
-        order.status in ("expired", "cancelled")
+        order.status == "cancelled"
         and bool(payment_history)
         and payment_history[-1].status in ("failed", "expired")
     )
@@ -928,12 +982,41 @@ def create_payment():
             "message": "Order sudah kedaluwarsa",
             "order_status": "expired",
         }), 409
+    user = order.user
+    if not user:
+        return jsonify({
+            "status": "error",
+            "message": "User pemilik order tidak ditemukan",
+        }), 404
+
+    if not order.legacy_pricing:
+        try:
+            recalculate_order_total(order)
+            db.session.flush()
+        except ValueError as error:
+            db.session.rollback()
+            return jsonify({
+                "status": "error",
+                "message": str(error),
+            }), 409
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception(
+                "Gagal menghitung ulang total order sebelum pembayaran"
+            )
+            return jsonify({
+                "status": "error",
+                "message": "Gagal memvalidasi total order",
+            }), 500
+
     if order.total is None or order.total < 0:
+        db.session.rollback()
         return jsonify({
             "status": "error",
             "message": "Total order tidak valid",
         }), 400
     if Decimal(str(order.total)) != Decimal(str(order.total)).to_integral_value():
+        db.session.rollback()
         return jsonify({
             "status": "error",
             "message": (
@@ -941,13 +1024,6 @@ def create_payment():
                 "dikirim ke Midtrans tanpa rekonsiliasi"
             ),
         }), 409
-
-    user = order.user
-    if not user:
-        return jsonify({
-            "status": "error",
-            "message": "User pemilik order tidak ditemukan",
-        }), 404
 
     if order.total == 0:
         payment = Payment(
@@ -1084,10 +1160,13 @@ def create_payment():
             customer=customer,
             expiry=payment_expiry,
         )
-        if not isinstance(transaction, dict) or not (
-            transaction.get("token") or transaction.get("redirect_url")
-        ):
-            raise RuntimeError("Midtrans tidak mengembalikan token/link sesi")
+        redirect_url = _payment_redirect_url(transaction)
+        if not redirect_url:
+            raise RuntimeError("Midtrans tidak mengembalikan redirect URL")
+        transaction = {
+            **transaction,
+            "redirect_url": redirect_url,
+        }
     except Exception as error:
         try:
             durable_payment = db.session.get(Payment, payment.id)
@@ -1161,7 +1240,7 @@ def create_payment():
         "data": {
             "payment": durable_payment.to_dict(),
             "snap_token": transaction.get("token"),
-            "redirect_url": transaction.get("redirect_url"),
+            "redirect_url": redirect_url,
         },
     }), 201
 
@@ -1465,30 +1544,64 @@ def transaction_status():
         .order_by(Payment.id.desc())
         .first()
     )
-    gateway_order_id = (
-        payment.gateway_order_id
-        if payment and payment.gateway_order_id
-        else order.order_number
-    )
-
-    try:
-        result = get_transaction_status(gateway_order_id)
-
-    except Exception:
-        current_app.logger.exception(
-            "Gagal mengambil status transaksi Midtrans"
-        )
-
+    if not payment:
         return jsonify({
             "status": "error",
-            "message": "Gagal mengambil status transaksi Midtrans"
-        }), 500
+            "message": "Transaksi Midtrans untuk order ini belum dibuat",
+        }), 404
+
+    payment_id = payment.id
+    try:
+        expire_pending_orders(order_id=order.id, user_id=user_id)
+        db.session.expire_all()
+        payment = db.session.get(Payment, payment_id)
+        if not payment:
+            raise RuntimeError("Payment tidak ditemukan")
+        result = sync_payment_with_gateway(payment.id)
+        db.session.expire_all()
+        order = db.session.get(Order, order_id)
+        payment = db.session.get(Payment, payment_id)
+        if not order or not payment:
+            raise RuntimeError("Order atau Payment tidak ditemukan")
+    except Exception:
+        db.session.rollback()
+        db.session.expire_all()
+        order = db.session.get(Order, order_id)
+        payment = db.session.get(Payment, payment_id)
+        current_app.logger.exception(
+            "Gagal menyinkronkan status transaksi Midtrans"
+        )
+        return jsonify({
+            "status": "pending",
+            "message": (
+                "Status transaksi belum dapat dipastikan dari Midtrans."
+            ),
+            "data": {
+                "order_status": order.status if order else "unknown",
+                "payment_status": payment.status if payment else "unknown",
+            },
+        }), 503
 
     return jsonify({
         "status": "success",
         "data": {
             "order": order.to_dict(),
-            "midtrans": result
+            "payment": {
+                "id": payment.id,
+                "status": payment.status,
+                "amount": float(payment.amount),
+                "transaction_id": payment.transaction_id,
+                "payment_method": payment.payment_method,
+                "paid_at": (
+                    payment.paid_at.isoformat()
+                    if payment.paid_at
+                    else None
+                ),
+            },
+            "midtrans": {
+                "transaction_status": result.get("transaction_status"),
+                "fraud_status": result.get("fraud_status"),
+            },
         }
     }), 200
 
@@ -1501,15 +1614,31 @@ def reconcile_pending_payments():
             "message": "Hanya Super Admin yang dapat menjalankan rekonsiliasi",
         }), 403
 
+    try:
+        expired_orders = expire_pending_orders()
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception(
+            "Gagal meng-expire order sebelum rekonsiliasi pembayaran"
+        )
+        return jsonify({
+            "status": "error",
+            "message": "Gagal memeriksa order kedaluwarsa",
+        }), 500
+
     now = datetime.utcnow()
     payments = (
         Payment.query
-        .filter_by(provider="midtrans", status="pending")
+        .filter(
+            Payment.provider == "midtrans",
+            Payment.status.in_(("pending", "expired")),
+        )
         .order_by(Payment.created_at.asc(), Payment.id.asc())
         .limit(200)
         .all()
     )
     results = {
+        "expired_orders": expired_orders,
         "checked": 0,
         "updated": 0,
         "pending": 0,
@@ -1518,6 +1647,13 @@ def reconcile_pending_payments():
 
     for candidate in payments:
         raw_response = candidate.raw_response or {}
+        locally_expired = (
+            candidate.status == "expired"
+            and isinstance(raw_response, dict)
+            and raw_response.get("local_expiration") is True
+        )
+        if candidate.status != "pending" and not locally_expired:
+            continue
         state = raw_response.get("session_state") if isinstance(raw_response, dict) else None
         is_expired_locally = bool(
             candidate.order
@@ -1603,7 +1739,15 @@ def reconcile_pending_payments():
             .with_for_update()
             .first()
         )
-        if not order or not payment or payment.status != "pending":
+        payment_locally_expired = bool(
+            payment
+            and payment.status == "expired"
+            and isinstance(payment.raw_response, dict)
+            and payment.raw_response.get("local_expiration") is True
+        )
+        if not order or not payment or (
+            payment.status != "pending" and not payment_locally_expired
+        ):
             db.session.rollback()
             continue
 

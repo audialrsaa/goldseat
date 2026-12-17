@@ -24,6 +24,11 @@ import {
   isPastEvent,
   resolveEventImage,
 } from "../../../lib/event-utils";
+import {
+  fetchCategoriesByEvent,
+  isTicketPurchasable,
+  type TicketCategory,
+} from "../../../lib/ticketCategoryService";
 
 const COLORS = {
   primary: "#F191AC",
@@ -89,6 +94,10 @@ export default function UserEventDetailScreen() {
   const [event, setEvent] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
+  const [categories, setCategories] = useState<TicketCategory[]>([]);
+  const [ticketLoading, setTicketLoading] = useState(true);
+  const [ticketError, setTicketError] = useState("");
+  const [ticketReloadKey, setTicketReloadKey] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -96,6 +105,7 @@ export default function UserEventDetailScreen() {
       if (!id) return;
       setIsLoading(true);
       setError("");
+      setEvent(null);
       try {
         const res = await fetch(`${API_BASE}/events/${id}`);
         const json = await res.json().catch(() => ({}));
@@ -119,6 +129,31 @@ export default function UserEventDetailScreen() {
       active = false;
     };
   }, [id]);
+
+  useEffect(() => {
+    if (!event?.id) return;
+    let active = true;
+    setTicketLoading(true);
+    setTicketError("");
+    setCategories([]);
+
+    fetchCategoriesByEvent(event.id)
+      .then((result) => {
+        if (active) setCategories(result);
+      })
+      .catch((err: any) => {
+        if (active) {
+          setTicketError(err?.message || "Gagal memuat kategori tiket.");
+        }
+      })
+      .finally(() => {
+        if (active) setTicketLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [event?.id, ticketReloadKey]);
 
   const handleBack = () => {
     if (navigation.canGoBack()) router.back();
@@ -153,7 +188,23 @@ export default function UserEventDetailScreen() {
   }
 
   const past = isPastEvent(event);
-  const price = formatPrice(event.price);
+  const activeCategories = categories.filter((category) => category.active);
+  const availableCategories = categories.filter(isTicketPurchasable);
+  const availablePrices = availableCategories
+    .map((category) => Number(category.price))
+    .filter(Number.isFinite);
+  const priceValue =
+    ticketLoading
+      ? "Memuat harga..."
+      : ticketError
+        ? "Gagal memuat harga"
+        : availablePrices.length
+          ? formatPrice(Math.min(...availablePrices))
+          : activeCategories.length === 0
+            ? "Segera diumumkan"
+            : "Tiket belum tersedia";
+  const priceLabel =
+    availablePrices.length === 1 ? "Harga tiket" : "Harga mulai";
   const artistName = getArtistName(event);
   const venueName = getVenueName(event);
   const time = event.start_time
@@ -262,14 +313,45 @@ export default function UserEventDetailScreen() {
       <View style={styles.bottomBar}>
         <View style={{ flex: 1 }}>
           <Text style={styles.priceLabel}>
-            {price ? "Harga mulai" : "Harga"}
+            {priceLabel}
           </Text>
-          <Text style={styles.priceValue}>{price || "Segera diumumkan"}</Text>
+          <Text
+            style={styles.priceValue}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+          >
+            {priceValue}
+          </Text>
         </View>
 
         {past ? (
           <View style={styles.disabledButton}>
             <Text style={styles.disabledButtonText}>Event telah selesai</Text>
+          </View>
+        ) : ticketLoading ? (
+          <View style={styles.disabledButton}>
+            <Text style={styles.disabledButtonText}>Memuat Tiket...</Text>
+          </View>
+        ) : ticketError ? (
+          <TouchableOpacity
+            style={styles.buyButton}
+            activeOpacity={0.9}
+            onPress={() => setTicketReloadKey((key) => key + 1)}
+          >
+            <LinearGradient
+              colors={[COLORS.primary, COLORS.primaryDark]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.buyButtonGradient}
+            >
+              <Ionicons name="refresh" size={18} color={COLORS.white} />
+              <Text style={styles.buyButtonText}>Coba Lagi</Text>
+            </LinearGradient>
+          </TouchableOpacity>
+        ) : availableCategories.length === 0 ? (
+          <View style={styles.disabledButton}>
+            <Text style={styles.disabledButtonText}>Tiket Belum Tersedia</Text>
           </View>
         ) : (
           <TouchableOpacity

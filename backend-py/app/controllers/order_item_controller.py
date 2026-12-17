@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal, ROUND_DOWN, ROUND_HALF_UP
 
@@ -68,6 +69,10 @@ def get_order_voucher_snapshots(order):
 
 
 def order_can_be_modified(order):
+    now = datetime.utcnow()
+    if order.status == "pending" and order.expired_at and order.expired_at <= now:
+        return False
+
     payments = Payment.query.filter_by(order_id=order.id).all()
     if order.status == "paid" or any(
         payment.status == "success" or payment.paid_at is not None
@@ -94,7 +99,7 @@ def order_can_be_modified(order):
     if order.status == "pending":
         return True
 
-    if order.status in ("expired", "cancelled"):
+    if order.status == "cancelled":
         latest_payment = max(
             midtrans_payments,
             key=lambda payment: payment.id or 0,
@@ -110,9 +115,7 @@ def order_can_be_modified(order):
 
 def reopen_order_for_edit(order):
     now = datetime.utcnow()
-    if order.status in ("expired", "cancelled") or (
-        order.expired_at and order.expired_at < now
-    ):
+    if order.status == "cancelled":
         order.status = "pending"
         order.expired_at = now + timedelta(minutes=15)
 
@@ -172,6 +175,30 @@ def _snapshot_discount(snapshot, remaining):
     return min(max(discount, Decimal("0")), remaining)
 
 
+def calculate_order_event_subtotals(items):
+    event_subtotals = defaultdict(lambda: Decimal("0"))
+    for item in items:
+        if item.price is None:
+            raise ValueError("Harga order item tidak tersedia")
+        if item.qty <= 0:
+            raise ValueError("Quantity order item harus lebih dari 0")
+        if Decimal(str(item.price)) < 0:
+            raise ValueError("Harga order item tidak boleh negatif")
+
+        category = db.session.get(TicketCategory, item.ticket_category_id)
+        if not category:
+            raise ValueError("Kategori tiket order tidak ditemukan")
+
+        event_subtotals[category.event_id] += (
+            Decimal(str(item.price)) * item.qty
+        )
+
+    return {
+        event_id: _round_rupiah(amount)
+        for event_id, amount in event_subtotals.items()
+    }
+
+
 # =========================================================
 # HELPER
 # HITUNG ULANG TOTAL ORDER
@@ -223,28 +250,7 @@ def recalculate_order_total(order):
     snapshots = get_order_voucher_snapshots(order)
     items = OrderItem.query.filter_by(order_id=order.id).all()
 
-    event_subtotals = {}
-    for item in items:
-        if item.price is None:
-            raise ValueError("Harga order item tidak tersedia")
-        if item.qty <= 0:
-            raise ValueError("Quantity order item harus lebih dari 0")
-        if Decimal(str(item.price)) < 0:
-            raise ValueError("Harga order item tidak boleh negatif")
-
-        category = db.session.get(TicketCategory, item.ticket_category_id)
-        if not category:
-            raise ValueError("Kategori tiket order tidak ditemukan")
-
-        event_subtotals[category.event_id] = (
-            event_subtotals.get(category.event_id, Decimal("0"))
-            + Decimal(str(item.price)) * item.qty
-        )
-
-    event_subtotals = {
-        event_id: _round_rupiah(amount)
-        for event_id, amount in event_subtotals.items()
-    }
+    event_subtotals = calculate_order_event_subtotals(items)
     subtotal = sum(event_subtotals.values(), Decimal("0"))
     balances = dict(event_subtotals)
 

@@ -159,6 +159,15 @@ def send_event_reminders_command():
     )
 
 
+@app.cli.command("expire-pending-orders")
+def expire_pending_orders_command():
+    """Expire pending orders and release any reserved inventory."""
+    from app.services.expiration_service import expire_pending_orders
+
+    expired_count = expire_pending_orders()
+    print(f"Expired orders={expired_count}")
+
+
 # =========================================================
 # RUN SERVER
 # =========================================================

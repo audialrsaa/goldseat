@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
   Platform,
 } from "react-native";
-import { useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -90,11 +90,16 @@ export default function BookingConfirmedScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const orderId = Number(Array.isArray(id) ? id[0] : id);
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
 
   const [summary, setSummary] = useState<OrderSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const checkScale = useRef(new Animated.Value(0)).current;
+  const handleBack = () => {
+    if (navigation.canGoBack()) router.back();
+    else router.replace(`/orders/${orderId}` as Href);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -132,6 +137,10 @@ export default function BookingConfirmedScreen() {
   if (error) {
     return (
       <View style={[styles.screen, styles.center]}>
+        <TouchableOpacity style={styles.backButton} onPress={handleBack}>
+          <Ionicons name="arrow-back" size={17} color={COLORS.textMain} />
+          <Text style={styles.backButtonText}>Detail Pesanan</Text>
+        </TouchableOpacity>
         <Text style={styles.errorText}>{error}</Text>
         <TouchableOpacity
           onPress={() => router.replace("/(tabs)" as Href)}
@@ -165,6 +174,10 @@ export default function BookingConfirmedScreen() {
       >
         <View style={[styles.heroArea, { paddingTop: Platform.OS === "ios" ? 54 : 42 }]}>
           <Confetti />
+          <TouchableOpacity style={styles.backButton} onPress={handleBack}>
+            <Ionicons name="arrow-back" size={17} color={COLORS.textMain} />
+            <Text style={styles.backButtonText}>Detail Pesanan</Text>
+          </TouchableOpacity>
 
           <Animated.View style={[styles.checkCircle, { transform: [{ scale: checkScale }] }]}>
             <LinearGradient
@@ -263,8 +276,23 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     position: "relative",
   },
-  confettiWrap: { ...StyleSheet.absoluteFillObject, zIndex: 10 },
+  confettiWrap: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 10,
+  },
   confettiPiece: { position: "absolute" },
+  backButton: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    marginBottom: 8,
+  },
+  backButtonText: { color: COLORS.textMain, fontSize: 13, fontWeight: "700" },
   checkCircle: { marginTop: 24, marginBottom: 16 },
   checkCircleGradient: {
     width: 76,
@@ -277,13 +305,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     fontWeight: "800",
-    color: COLORS.textMain,
+    color: "#111111",
     marginBottom: 8,
     textAlign: "center",
   },
   subtitle: {
     fontSize: 13,
-    color: COLORS.textMuted,
+    color: COLORS.textMain,
     textAlign: "center",
     lineHeight: 20,
     maxWidth: 310,
@@ -308,7 +336,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   eventTitle: { fontSize: 15, fontWeight: "800", color: COLORS.textMain, marginBottom: 4 },
-  eventDate: { fontSize: 12, color: COLORS.textMuted, fontWeight: "500" },
+  eventDate: { fontSize: 12, color: "#111111", fontWeight: "500" },
   detailsCard: {
     backgroundColor: COLORS.cardBg,
     borderRadius: 20,
@@ -323,7 +351,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   divider: { height: 1, backgroundColor: COLORS.border, marginVertical: 10 },
-  detailLabel: { fontSize: 13, color: COLORS.textMuted, fontWeight: "500" },
+  detailLabel: { fontSize: 13, color: "#111111", fontWeight: "500" },
   detailValue: { fontSize: 13, color: COLORS.textMain, fontWeight: "700" },
   detailLabelStrong: { fontSize: 14, color: COLORS.textMain, fontWeight: "700" },
   detailValueStrong: { fontSize: 16, color: COLORS.primaryDark, fontWeight: "800" },

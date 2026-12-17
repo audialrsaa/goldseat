@@ -1,23 +1,24 @@
 // src/app/onboarding/index.tsx
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   View,
   Text,
+  Image,
   Animated,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 
-const { width } = Dimensions.get("window");
+import { API_BASE } from "../../lib/api";
 
 const COLORS = {
-  bgStart: "#F8F0EE",
-  bgEnd: "#FCE8EA",
+  bgStart: "#F7EEED",
+  bgEnd: "#F7EEED",
   accent: "#E8829C",
   accentLight: "#F5B8CC",
   accentDark: "#D46A86",
@@ -33,7 +34,7 @@ const COLORS = {
 
 type Slide = {
   id: string;
-  kind: "seat" | "photo" | "phone";
+  kind: "seat" | "event" | "phone";
   title: string;
   description: string;
 };
@@ -47,7 +48,7 @@ const SLIDES: Slide[] = [
   },
   {
     id: "2",
-    kind: "photo",
+    kind: "event",
     title: "Discover Amazing Concerts",
     description: "Discover the best concerts near you, curated for your unique taste.",
   },
@@ -59,7 +60,6 @@ const SLIDES: Slide[] = [
   },
 ];
 
-// Baris x kolom kursi untuk ilustrasi seat map (bukan data booking asli)
 const SEAT_ROWS = [
   ["available", "available", "selected", "available", "available"],
   ["available", "sold", "available", "available", "sold"],
@@ -67,6 +67,38 @@ const SEAT_ROWS = [
   ["available", "available", "sold", "available", "available"],
 ];
 
+// ===== Helpers =====
+function resolveEventImage(ev: any) {
+  if (!ev) return "";
+  return (
+    ev.image ||
+    ev.banner ||
+    ev.image_url ||
+    ev.poster ||
+    ev.thumbnail ||
+    ev.cover ||
+    ev.photo ||
+    ""
+  );
+}
+
+function getVenue(ev: any) {
+  const v = ev?.venue;
+  return (typeof v === "string" ? v : v?.name) || "Venue segera diumumkan";
+}
+
+function formatEventDate(dateStr?: string) {
+  if (!dateStr) return "Tanggal segera diumumkan";
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return String(dateStr);
+  return d.toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+// ===== Illustrations =====
 function SeatMapIllustration() {
   return (
     <View style={styles.seatCard}>
@@ -93,7 +125,12 @@ function SeatMapIllustration() {
 
       <View style={styles.seatLegend}>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { borderWidth: 1.5, borderColor: COLORS.accentLight }]} />
+          <View
+            style={[
+              styles.legendDot,
+              { borderWidth: 1.5, borderColor: COLORS.accentLight },
+            ]}
+          />
           <Text style={styles.legendText}>Available</Text>
         </View>
         <View style={styles.legendItem}>
@@ -121,29 +158,96 @@ function SeatMapIllustration() {
   );
 }
 
-function PhotoCardIllustration() {
+/** Ilustrasi slide 2 — 1 event dari backend */
+function EventPhotoIllustration({ event }: { event: any | null }) {
+  if (!event) {
+    return (
+      <View style={styles.photoCard}>
+        <LinearGradient
+          colors={[COLORS.accentDark, COLORS.accent, COLORS.accentLight]}
+          style={styles.photoBlock}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+        >
+          <View style={styles.stageLights}>
+            <View style={[styles.lightBeam, { left: "15%" }]} />
+            <View style={[styles.lightBeam, { left: "45%" }]} />
+            <View style={[styles.lightBeam, { left: "75%" }]} />
+          </View>
+          <View style={styles.crowdRow}>
+            {Array.from({ length: 6 }).map((_, i) => (
+              <View key={i} style={styles.crowdDot} />
+            ))}
+          </View>
+        </LinearGradient>
+        <View style={styles.photoCaption}>
+          <Ionicons name="musical-notes" size={14} color={COLORS.accent} />
+          <Text style={styles.photoCaptionText}>
+            Live tonight • 3 venues near you
+          </Text>
+        </View>
+      </View>
+    );
+  }
+
+  const imageUrl = resolveEventImage(event);
+  const title = event.title || "Concert";
+  const date = formatEventDate(event.event_date);
+  const venue = getVenue(event);
+
   return (
     <View style={styles.photoCard}>
-      <LinearGradient
-        colors={[COLORS.accentDark, COLORS.accent, COLORS.accentLight]}
-        style={styles.photoBlock}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-      >
-        <View style={styles.stageLights}>
-          <View style={[styles.lightBeam, { left: "15%" }]} />
-          <View style={[styles.lightBeam, { left: "45%" }]} />
-          <View style={[styles.lightBeam, { left: "75%" }]} />
+      <View style={styles.photoBlock}>
+        {imageUrl ? (
+          <Image
+            source={{ uri: imageUrl }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+          />
+        ) : (
+          <LinearGradient
+            colors={[COLORS.accentDark, COLORS.accent, COLORS.accentLight]}
+            style={StyleSheet.absoluteFill}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          />
+        )}
+
+        <LinearGradient
+          colors={["rgba(0,0,0,0.65)", "rgba(0,0,0,0.15)", "rgba(0,0,0,0.55)"]}
+          style={StyleSheet.absoluteFill}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+        />
+
+        <View style={styles.eventOverlay}>
+          <Text style={styles.eventOverlayBadge}>EVENT PILIHAN</Text>
+          <Text style={styles.eventOverlayTitle} numberOfLines={2}>
+            {title}
+          </Text>
+          <View style={styles.eventOverlayMetaRow}>
+            <Ionicons name="calendar-outline" size={12} color="#fff" />
+            <Text style={styles.eventOverlayMeta} numberOfLines={1}>
+              {date}
+            </Text>
+            <Ionicons
+              name="location-outline"
+              size={12}
+              color="#fff"
+              style={{ marginLeft: 10 }}
+            />
+            <Text style={styles.eventOverlayMeta} numberOfLines={1}>
+              {venue}
+            </Text>
+          </View>
         </View>
-        <View style={styles.crowdRow}>
-          {Array.from({ length: 6 }).map((_, i) => (
-            <View key={i} style={styles.crowdDot} />
-          ))}
-        </View>
-      </LinearGradient>
+      </View>
+
       <View style={styles.photoCaption}>
         <Ionicons name="musical-notes" size={14} color={COLORS.accent} />
-        <Text style={styles.photoCaptionText}>Live tonight • 3 venues near you</Text>
+        <Text style={styles.photoCaptionText} numberOfLines={1}>
+          {title}
+        </Text>
       </View>
     </View>
   );
@@ -152,13 +256,18 @@ function PhotoCardIllustration() {
 function PhoneMockupIllustration() {
   return (
     <View style={styles.phoneWrapper}>
-      <Ionicons name="flash" size={22} color={COLORS.accentLight} style={styles.boltDeco} />
+      <Ionicons
+        name="flash"
+        size={22}
+        color={COLORS.accentLight}
+        style={styles.boltDeco}
+      />
 
       <View style={styles.phoneFrame}>
         <View style={styles.phoneNotch} />
 
         <View style={styles.phoneHeader}>
-          <Text style={styles.phoneBrand}>SMEncore</Text>
+          <Text style={styles.phoneBrand}>smEncore</Text>
           <Ionicons name="qr-code-outline" size={16} color={COLORS.accent} />
         </View>
 
@@ -181,10 +290,40 @@ function PhoneMockupIllustration() {
 
 export default function OnboardingScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+
   const scrollRef = useRef<ScrollView>(null);
   const scrollX = useRef(new Animated.Value(0)).current;
   const [activeIndex, setActiveIndex] = useState(0);
-  const [isAnimating, setIsAnimating] = useState(false);
+  const isAnimatingRef = useRef(false);
+
+  // Fetch 1 event dari backend
+  const [featuredEvent, setFeaturedEvent] = useState<any>(null);
+
+  useEffect(() => {
+    let active = true;
+    async function loadEvent() {
+      try {
+        const res = await fetch(`${API_BASE}/events`, {
+          cache: "no-store" as any,
+        } as any);
+        const json = await res.json().catch(() => ({}));
+        const list = Array.isArray(json?.data) ? json.data : [];
+        const published = list.filter(
+          (e: any) => !e.publish_status || e.publish_status === "published"
+        );
+        if (active && published.length > 0) {
+          setFeaturedEvent(published[0]);
+        }
+      } catch {
+        // diam — fallback
+      }
+    }
+    loadEvent();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isLastSlide = activeIndex === SLIDES.length - 1;
 
@@ -193,10 +332,14 @@ export default function OnboardingScreen() {
   };
 
   const goTo = (index: number) => {
-    if (isAnimating) return;
-    setIsAnimating(true);
+    if (isAnimatingRef.current) return;
+    isAnimatingRef.current = true;
     scrollRef.current?.scrollTo({ x: index * width, animated: true });
-    setTimeout(() => setIsAnimating(false), 400);
+    // update activeIndex langsung supaya Step/dots responsif di web juga
+    setActiveIndex(index);
+    setTimeout(() => {
+      isAnimatingRef.current = false;
+    }, 500);
   };
 
   const handleNext = () => {
@@ -212,14 +355,32 @@ export default function OnboardingScreen() {
     goTo(activeIndex - 1);
   };
 
+  // Update activeIndex setiap scroll (manual swipe / tombol / web)
+  const handleScroll = Animated.event(
+    [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+    {
+      useNativeDriver: false,
+      listener: (e: any) => {
+        const x = e.nativeEvent.contentOffset.x;
+        const idx = Math.round(x / width);
+        const clamped = Math.max(0, Math.min(SLIDES.length - 1, idx));
+        if (clamped !== activeIndex) {
+          setActiveIndex(clamped);
+        }
+      },
+    }
+  );
+
   const handleMomentumEnd = (e: any) => {
     const index = Math.round(e.nativeEvent.contentOffset.x / width);
-    setActiveIndex(index);
+    const clamped = Math.max(0, Math.min(SLIDES.length - 1, index));
+    setActiveIndex(clamped);
+    isAnimatingRef.current = false;
   };
 
   const renderIllustration = (kind: Slide["kind"]) => {
     if (kind === "seat") return <SeatMapIllustration />;
-    if (kind === "photo") return <PhotoCardIllustration />;
+    if (kind === "event") return <EventPhotoIllustration event={featuredEvent} />;
     return <PhoneMockupIllustration />;
   };
 
@@ -228,22 +389,26 @@ export default function OnboardingScreen() {
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.brandRow}>
-          <Ionicons name="musical-note" size={16} color={COLORS.accent} />
-          <Text style={styles.brand}>SMEncore</Text>
+          <Image
+            source={require("../../../assets/images/SM Logo.jpg")}
+            style={styles.brandLogo}
+            resizeMode="contain"
+          />
+          <Text style={styles.brand}>
+            sm<Text style={{ color: COLORS.accent }}>Encore</Text>
+          </Text>
         </View>
 
-        {!isLastSlide ? (
-          <View style={styles.headerRight}>
-            <Text style={styles.stepText}>
-              Step {activeIndex + 1} of {SLIDES.length}
-            </Text>
-            <TouchableOpacity onPress={goToLogin} activeOpacity={0.7}>
-              <Text style={styles.skipText}>Skip</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <Ionicons name="phone-portrait-outline" size={18} color={COLORS.accent} />
-        )}
+        <View style={styles.headerRight}>
+  <Text style={styles.stepText}>
+    Step {activeIndex + 1} of {SLIDES.length}
+  </Text>
+  {!isLastSlide && (
+    <TouchableOpacity onPress={goToLogin} activeOpacity={0.7}>
+      <Text style={styles.skipText}>Skip</Text>
+    </TouchableOpacity>
+  )}
+</View>
       </View>
 
       <Animated.ScrollView
@@ -251,16 +416,13 @@ export default function OnboardingScreen() {
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { x: scrollX } } }],
-          { useNativeDriver: true }
-        )}
+        onScroll={handleScroll}
         scrollEventThrottle={16}
         onMomentumScrollEnd={handleMomentumEnd}
         style={styles.scrollView}
       >
         {SLIDES.map((slide) => (
-          <View key={slide.id} style={styles.slide}>
+          <View key={slide.id} style={[styles.slide, { width }]}>
             {renderIllustration(slide.kind)}
 
             <View style={styles.textWrapper}>
@@ -284,20 +446,34 @@ export default function OnboardingScreen() {
 
         <View style={styles.footerButtons}>
           {activeIndex > 0 && (
-            <TouchableOpacity style={styles.backButton} onPress={handleBack} activeOpacity={0.7}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={handleBack}
+              activeOpacity={0.7}
+            >
               <Text style={styles.backButtonText}>Back</Text>
             </TouchableOpacity>
           )}
 
-          <TouchableOpacity style={styles.nextButton} onPress={handleNext} activeOpacity={0.8}>
+          <TouchableOpacity
+            style={styles.nextButton}
+            onPress={handleNext}
+            activeOpacity={0.8}
+          >
             <LinearGradient
-              colors={isLastSlide ? [COLORS.accentDark, COLORS.accent] : [COLORS.accent, COLORS.accentLight]}
+              colors={["#F4BBC9", "#F191AC", "#C2607A"]}
               style={styles.nextButtonGradient}
               start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
+              end={{ x: 1, y: 0 }}
             >
-              <Text style={styles.nextButtonText}>{isLastSlide ? "Get Started" : "Next"}</Text>
-              <Ionicons name={isLastSlide ? "checkmark" : "arrow-forward"} size={16} color={COLORS.white} />
+              <Text style={styles.nextButtonText}>
+                {isLastSlide ? "Get Started" : "Next"}
+              </Text>
+              <Ionicons
+                name={isLastSlide ? "checkmark" : "arrow-forward"}
+                size={16}
+                color={COLORS.white}
+              />
             </LinearGradient>
           </TouchableOpacity>
         </View>
@@ -307,9 +483,7 @@ export default function OnboardingScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -321,13 +495,18 @@ const styles = StyleSheet.create({
   brandRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 8,
+  },
+  brandLogo: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
   },
   brand: {
-    fontSize: 15,
-    fontWeight: "700",
+    fontSize: 16,
+    fontWeight: "800",
     color: COLORS.textPrimary,
-    letterSpacing: 0.3,
+    letterSpacing: 0.2,
   },
   headerRight: {
     flexDirection: "row",
@@ -344,11 +523,8 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontWeight: "600",
   },
-  scrollView: {
-    flex: 1,
-  },
+  scrollView: { flex: 1 },
   slide: {
-    width,
     alignItems: "center",
     paddingHorizontal: 24,
     paddingTop: 16,
@@ -396,15 +572,8 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     letterSpacing: 1.5,
   },
-  seatGrid: {
-    gap: 8,
-    marginBottom: 12,
-  },
-  seatRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 10,
-  },
+  seatGrid: { gap: 8, marginBottom: 12 },
+  seatRow: { flexDirection: "row", justifyContent: "center", gap: 10 },
   seatDot: {
     width: 16,
     height: 16,
@@ -413,38 +582,18 @@ const styles = StyleSheet.create({
     borderColor: COLORS.accentLight,
     backgroundColor: COLORS.seatAvailable,
   },
-  seatDotSold: {
-    backgroundColor: COLORS.seatSold,
-    borderColor: COLORS.seatSold,
-  },
-  seatDotSelected: {
-    backgroundColor: COLORS.accent,
-    borderColor: COLORS.accent,
-  },
+  seatDotSold: { backgroundColor: COLORS.seatSold, borderColor: COLORS.seatSold },
+  seatDotSelected: { backgroundColor: COLORS.accent, borderColor: COLORS.accent },
   seatLegend: {
     flexDirection: "row",
     justifyContent: "center",
     gap: 14,
     marginBottom: 16,
   },
-  legendItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  legendDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 3,
-  },
-  legendText: {
-    fontSize: 10,
-    color: COLORS.textSecondary,
-  },
-  tierRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 5 },
+  legendDot: { width: 9, height: 9, borderRadius: 3 },
+  legendText: { fontSize: 10, color: COLORS.textSecondary },
+  tierRow: { flexDirection: "row", gap: 10 },
   tierCard: {
     flex: 1,
     borderRadius: 14,
@@ -463,24 +612,12 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginBottom: 2,
   },
-  tierNameActive: {
-    color: COLORS.accentDark,
-  },
-  tierPrice: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: COLORS.textPrimary,
-  },
-  tierPriceActive: {
-    color: COLORS.accentDark,
-  },
-  tierSub: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
+  tierNameActive: { color: COLORS.accentDark },
+  tierPrice: { fontSize: 16, fontWeight: "700", color: COLORS.textPrimary },
+  tierPriceActive: { color: COLORS.accentDark },
+  tierSub: { fontSize: 10, color: COLORS.textMuted, marginTop: 2 },
 
-  // Photo card slide
+  // Photo/Event card slide
   photoCard: {
     width: "100%",
     borderRadius: 24,
@@ -495,9 +632,7 @@ const styles = StyleSheet.create({
     padding: 12,
     overflow: "hidden",
   },
-  stageLights: {
-    ...StyleSheet.absoluteFill,
-  },
+  stageLights: { ...StyleSheet.absoluteFill },
   lightBeam: {
     position: "absolute",
     top: 0,
@@ -506,15 +641,44 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.15)",
     transform: [{ rotate: "12deg" }],
   },
-  crowdRow: {
-    flexDirection: "row",
-    gap: 6,
-  },
+  crowdRow: { flexDirection: "row", gap: 6 },
   crowdDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
     backgroundColor: "rgba(255,255,255,0.6)",
+  },
+  eventOverlay: {
+    position: "absolute",
+    left: 12,
+    right: 12,
+    bottom: 12,
+  },
+  eventOverlayBadge: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 9,
+    fontWeight: "700",
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    marginBottom: 4,
+  },
+  eventOverlayTitle: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "800",
+    lineHeight: 20,
+    marginBottom: 4,
+  },
+  eventOverlayMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  eventOverlayMeta: {
+    color: "rgba(255,255,255,0.9)",
+    fontSize: 11,
+    marginLeft: 4,
+    maxWidth: 130,
   },
   photoCaption: {
     flexDirection: "row",
@@ -526,6 +690,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: COLORS.textSecondary,
     fontWeight: "600",
+    flex: 1,
   },
 
   // Phone mockup slide
@@ -564,11 +729,7 @@ const styles = StyleSheet.create({
     width: "100%",
     marginBottom: 14,
   },
-  phoneBrand: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: COLORS.textPrimary,
-  },
+  phoneBrand: { fontSize: 12, fontWeight: "700", color: COLORS.textPrimary },
   ticketCard: {
     width: "100%",
     backgroundColor: "rgba(232,130,156,0.06)",
@@ -588,16 +749,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 8,
   },
-  ticketEvent: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: COLORS.textPrimary,
-  },
-  ticketMeta: {
-    fontSize: 10,
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
+  ticketEvent: { fontSize: 12, fontWeight: "700", color: COLORS.textPrimary },
+  ticketMeta: { fontSize: 10, color: COLORS.textMuted, marginTop: 2 },
   phoneUserChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -622,31 +775,16 @@ const styles = StyleSheet.create({
   },
 
   // Footer
-  footer: {
-    paddingHorizontal: 24,
-    paddingBottom: 44,
-    paddingTop: 12,
-  },
+  footer: { paddingHorizontal: 24, paddingBottom: 44, paddingTop: 12 },
   pagination: {
     flexDirection: "row",
     justifyContent: "center",
     gap: 6,
     marginBottom: 16,
   },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.accentLight,
-  },
-  dotActive: {
-    width: 20,
-    backgroundColor: COLORS.accent,
-  },
-  footerButtons: {
-    flexDirection: "row",
-    gap: 12,
-  },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.accentLight },
+  dotActive: { width: 20, backgroundColor: COLORS.accent },
+  footerButtons: { flexDirection: "row", gap: 12 },
   backButton: {
     paddingHorizontal: 24,
     paddingVertical: 15,
@@ -656,11 +794,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  backButtonText: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: COLORS.accentDark,
-  },
+  backButtonText: { fontSize: 15, fontWeight: "600", color: COLORS.accentDark },
   nextButton: {
     flex: 1,
     borderRadius: 25,

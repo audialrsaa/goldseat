@@ -6,11 +6,12 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  TextInput,
   ActivityIndicator,
   Image,
   Platform,
 } from "react-native";
-import { useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { useLocalSearchParams, useRouter, useNavigation, type Href } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -20,14 +21,22 @@ import { notify } from "../../lib/notify";
 import {
   fetchEvent,
   fetchCategoriesByEvent,
+  isTicketPurchasable,
   type EventData,
   type TicketCategory,
 } from "../../lib/ticketCategoryService";
-import { createOrderWithItem, isSessionExpired } from "../../lib/orderService";
+import {
+  applyOrderVoucher,
+  createOrderWithItem,
+  isSessionExpired,
+  removeOrderVoucher,
+  updateOrderItem,
+  type Order,
+} from "../../lib/orderService";
 
 const available = (c: TicketCategory) =>
   Math.max(0, c.available ?? c.stock - c.sold - (c.reserved ?? 0));
-const purchasable = (c: TicketCategory) => c.active && available(c) > 0;
+const purchasable = (c: TicketCategory) => isTicketPurchasable(c);
 const maxQtyFor = (c: TicketCategory) =>
   Math.max(1, Math.min(available(c), c.max_qty_per_user ?? 6));
 
@@ -35,6 +44,7 @@ export default function BookingSelectScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const eventId = Array.isArray(id) ? id[0] : id;
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
 
   const [event, setEvent] = useState<EventData | null>(null);
@@ -44,6 +54,13 @@ export default function BookingSelectScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [draftOrder, setDraftOrder] = useState<Order | null>(null);
+  const [voucherCode, setVoucherCode] = useState("");
+  const [voucherBusy, setVoucherBusy] = useState(false);
+  const [voucherMessage, setVoucherMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!eventId) return;
@@ -75,22 +92,110 @@ export default function BookingSelectScreen() {
 
   const selected = categories.find((c) => c.id === selectedId) ?? null;
   const subtotal = selected ? selected.price * qty : 0;
+  const payableSubtotal = Number(draftOrder?.subtotal ?? subtotal);
+  const discount = Number(draftOrder?.discount_amount ?? 0);
+  const total = Number(draftOrder?.total ?? payableSubtotal);
+  const handleBack = () => {
+    if (navigation.canGoBack()) router.back();
+    else if (eventId) router.replace(`/concert/${eventId}` as Href);
+    else router.replace("/(tabs)" as Href);
+  };
+
+  const updateSelection = async (categoryId: number, nextQty: number) => {
+    const category = categories.find((item) => item.id === categoryId);
+    if (!category || !purchasable(category) || submitting || voucherBusy) return;
+    if (draftOrder?.items?.[0]) {
+      setVoucherBusy(true);
+      setVoucherMessage(null);
+      try {
+        const updated = await updateOrderItem(
+          draftOrder.id,
+          draftOrder.items[0].id,
+          { ticketCategoryId: categoryId, qty: nextQty }
+        );
+        setDraftOrder(updated);
+      } catch (e: any) {
+        setVoucherMessage({
+          type: "error",
+          text: e.message ?? "Pilihan tiket gagal diperbarui.",
+        });
+        return;
+      } finally {
+        setVoucherBusy(false);
+      }
+    }
+    setSelectedId(categoryId);
+    setQty(nextQty);
+  };
 
   const selectCategory = (c: TicketCategory) => {
     if (!purchasable(c)) return;
-    setSelectedId(c.id);
-    setQty(1);
+    void updateSelection(c.id, 1);
+  };
+
+  const applyVoucher = async () => {
+    const code = voucherCode.trim();
+    if (!selected || !code || voucherBusy || submitting) return;
+    setVoucherBusy(true);
+    setVoucherMessage(null);
+    try {
+      const order =
+        draftOrder ??
+        (await createOrderWithItem({
+          ticketCategoryId: selected.id,
+          qty,
+        }));
+      if (!draftOrder) setDraftOrder(order);
+      const updated = await applyOrderVoucher(order.id, code);
+      setDraftOrder({ ...order, ...updated });
+      setVoucherCode("");
+      setVoucherMessage({
+        type: "success",
+        text: `Voucher ${code} berhasil digunakan.`,
+      });
+    } catch (e: any) {
+      setVoucherMessage({
+        type: "error",
+        text: e.message ?? "Voucher tidak valid atau tidak memenuhi syarat.",
+      });
+    } finally {
+      setVoucherBusy(false);
+    }
+  };
+
+  const deleteVoucher = async (code: string) => {
+    if (!draftOrder || voucherBusy || submitting) return;
+    setVoucherBusy(true);
+    setVoucherMessage(null);
+    try {
+      const updated = await removeOrderVoucher(draftOrder.id, code);
+      setDraftOrder({ ...draftOrder, ...updated });
+      setVoucherMessage({ type: "success", text: "Voucher berhasil dihapus." });
+    } catch (e: any) {
+      setVoucherMessage({
+        type: "error",
+        text: e.message ?? "Voucher gagal dihapus.",
+      });
+    } finally {
+      setVoucherBusy(false);
+    }
   };
 
   const handleContinue = async () => {
-    if (!selected || submitting) return;
+    if (!selected || submitting || voucherBusy) return;
     setSubmitting(true);
     try {
-      const order = await createOrderWithItem({
-        ticketCategoryId: selected.id,
-        qty,
-      });
-      router.replace(`/booking/checkout/${order.id}` as Href);
+      const order = draftOrder?.items?.[0]
+        ? await updateOrderItem(
+            draftOrder.id,
+            draftOrder.items[0].id,
+            { ticketCategoryId: selected.id, qty }
+          )
+        : await createOrderWithItem({
+            ticketCategoryId: selected.id,
+            qty,
+          });
+      router.push(`/booking/checkout/${order.id}` as Href);
     } catch (e: any) {
       setSubmitting(false);
 
@@ -116,7 +221,7 @@ export default function BookingSelectScreen() {
     return (
       <View style={[styles.screen, styles.center]}>
         <Text style={styles.errorText}>{error ?? "Event tidak ditemukan"}</Text>
-        <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16 }}>
+        <TouchableOpacity onPress={handleBack} style={{ marginTop: 16 }}>
           <Text style={styles.linkText}>Kembali</Text>
         </TouchableOpacity>
       </View>
@@ -126,7 +231,7 @@ export default function BookingSelectScreen() {
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: Platform.OS === "ios" ? 54 : 42 }]}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.iconBtn} onPress={handleBack}>
           <Ionicons name="chevron-back" size={20} color={COLORS.textMain} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Pilih Tiket</Text>
@@ -176,7 +281,7 @@ export default function BookingSelectScreen() {
               <TouchableOpacity
                 key={c.id}
                 activeOpacity={0.85}
-                disabled={!ok}
+                disabled={!ok || voucherBusy || submitting}
                 onPress={() => selectCategory(c)}
                 style={[
                   styles.categoryCard,
@@ -194,7 +299,7 @@ export default function BookingSelectScreen() {
                 <Ionicons
                   name={active ? "radio-button-on" : "radio-button-off"}
                   size={22}
-                  color={active ? COLORS.primaryDark : COLORS.textLight}
+                  color={active ? COLORS.primaryDark : COLORS.textMain}
                 />
               </TouchableOpacity>
             );
@@ -212,15 +317,26 @@ export default function BookingSelectScreen() {
               <View style={styles.stepper}>
                 <TouchableOpacity
                   style={styles.stepBtn}
-                  onPress={() => setQty((q) => Math.max(1, q - 1))}
+                  disabled={voucherBusy || submitting || qty <= 1}
+                  onPress={() =>
+                    void updateSelection(selected.id, Math.max(1, qty - 1))
+                  }
                 >
                   <Ionicons name="remove" size={18} color={COLORS.primaryDark} />
                 </TouchableOpacity>
                 <Text style={styles.qtyText}>{qty}</Text>
                 <TouchableOpacity
                   style={styles.stepBtn}
+                  disabled={
+                    voucherBusy ||
+                    submitting ||
+                    qty >= maxQtyFor(selected)
+                  }
                   onPress={() =>
-                    setQty((q) => Math.min(maxQtyFor(selected), q + 1))
+                    void updateSelection(
+                      selected.id,
+                      Math.min(maxQtyFor(selected), qty + 1)
+                    )
                   }
                 >
                   <Ionicons name="add" size={18} color={COLORS.primaryDark} />
@@ -228,18 +344,85 @@ export default function BookingSelectScreen() {
               </View>
             </View>
           )}
+
+          <View style={styles.voucherCard}>
+            <Text style={styles.voucherTitle}>Punya Kode Voucher?</Text>
+            {(draftOrder?.vouchers ?? []).map((voucher) => (
+              <View key={voucher.voucher_code} style={styles.appliedVoucher}>
+                <Text style={styles.appliedVoucherCode}>{voucher.voucher_code}</Text>
+                <TouchableOpacity
+                  disabled={voucherBusy || submitting}
+                  onPress={() => deleteVoucher(voucher.voucher_code)}
+                >
+                  <Text style={styles.removeVoucherText}>Hapus Voucher</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+            <View style={styles.voucherInputRow}>
+              <TextInput
+                value={voucherCode}
+                onChangeText={setVoucherCode}
+                placeholder="Masukkan kode voucher"
+                placeholderTextColor="#111111"
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!voucherBusy && !submitting && !!selected}
+                style={styles.voucherInput}
+              />
+              <TouchableOpacity
+                disabled={!selected || !voucherCode.trim() || voucherBusy || submitting}
+                onPress={applyVoucher}
+                style={[
+                  styles.voucherButton,
+                  (!selected || !voucherCode.trim() || voucherBusy || submitting) &&
+                    styles.disabledButton,
+                ]}
+              >
+                {voucherBusy ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.voucherButtonText}>Gunakan</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+            {voucherMessage ? (
+              <Text
+                style={[
+                  styles.voucherMessage,
+                  voucherMessage.type === "error" && styles.voucherError,
+                ]}
+              >
+                {voucherMessage.text}
+              </Text>
+            ) : null}
+            <View style={styles.voucherTotals}>
+              <Text style={styles.voucherTotalLabel}>Subtotal Tiket</Text>
+              <Text style={styles.voucherTotalValue}>{formatRupiah(payableSubtotal)}</Text>
+              {discount > 0 ? (
+                <>
+                  <Text style={styles.voucherTotalLabel}>Voucher Diskon</Text>
+                  <Text style={styles.voucherTotalValue}>- {formatRupiah(discount)}</Text>
+                </>
+              ) : null}
+              <Text style={styles.voucherFinalLabel}>Total Pembayaran</Text>
+              <Text style={styles.voucherFinalValue}>{formatRupiah(total)}</Text>
+            </View>
+          </View>
         </View>
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}>
         <View>
-          <Text style={styles.footerLabel}>Subtotal</Text>
-          <Text style={styles.footerPrice}>{formatRupiah(subtotal)}</Text>
+          <Text style={styles.footerLabel}>Total Pembayaran</Text>
+          <Text style={styles.footerPrice}>{formatRupiah(total)}</Text>
         </View>
         <TouchableOpacity
-          style={[styles.primaryBtn, (!selected || submitting) && { opacity: 0.5 }]}
+          style={[
+            styles.primaryBtn,
+            (!selected || submitting || voucherBusy) && { opacity: 0.5 },
+          ]}
           activeOpacity={0.85}
-          disabled={!selected || submitting}
+          disabled={!selected || submitting || voucherBusy}
           onPress={handleContinue}
         >
           <LinearGradient
@@ -297,14 +480,14 @@ const styles = StyleSheet.create({
   },
   eventThumb: { width: 64, height: 80, borderRadius: 12 },
   eventTitle: { fontSize: 15, fontWeight: "800", color: COLORS.textMain },
-  eventMeta: { fontSize: 12, color: COLORS.textMuted, marginTop: 4 },
+  eventMeta: { fontSize: 12, color: "#111111", marginTop: 4 },
   sectionHeader: {
     fontSize: 15,
     fontWeight: "800",
     color: COLORS.textMain,
     marginBottom: 12,
   },
-  emptyText: { fontSize: 13, color: COLORS.textMuted },
+  emptyText: { fontSize: 13, color: "#111111" },
   categoryCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -318,7 +501,7 @@ const styles = StyleSheet.create({
   },
   categoryCardActive: { borderColor: COLORS.primaryDark, backgroundColor: "#FFF8F9" },
   categoryName: { fontSize: 14, fontWeight: "800", color: COLORS.textMain },
-  categoryStock: { fontSize: 11, color: COLORS.textMuted, marginTop: 2 },
+  categoryStock: { fontSize: 11, color: "#111111", marginTop: 2 },
   categoryPrice: { fontSize: 14, fontWeight: "800", color: COLORS.primaryDark },
   qtyCard: {
     flexDirection: "row",
@@ -342,7 +525,7 @@ const styles = StyleSheet.create({
   qtyText: {
     fontSize: 16,
     fontWeight: "800",
-    color: COLORS.textMain,
+    color: "#111111",
     minWidth: 20,
     textAlign: "center",
   },
@@ -366,7 +549,7 @@ const styles = StyleSheet.create({
   footerLabel: {
     fontSize: 10,
     fontWeight: "700",
-    color: COLORS.textLight,
+    color: COLORS.textMain,
     textTransform: "uppercase",
   },
   footerPrice: { fontSize: 20, fontWeight: "800", color: COLORS.textMain },
@@ -381,4 +564,63 @@ const styles = StyleSheet.create({
     minWidth: 150,
   },
   primaryBtnText: { color: COLORS.white, fontSize: 14, fontWeight: "700" },
+  voucherCard: {
+    backgroundColor: COLORS.cardBg,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 16,
+    marginTop: 8,
+  },
+  voucherTitle: { color: COLORS.textMain, fontSize: 15, fontWeight: "800", marginBottom: 12 },
+  appliedVoucher: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: "#ECFDF5",
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: 10,
+  },
+  appliedVoucherCode: { color: "#047857", fontWeight: "700" },
+  removeVoucherText: { color: "#BE123C", fontSize: 12, fontWeight: "700" },
+  voucherInputRow: { flexDirection: "row", gap: 8 },
+  voucherInput: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    color: COLORS.textMain,
+  },
+  voucherButton: {
+    minWidth: 88,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.primaryDark,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+  },
+  disabledButton: { opacity: 0.55 },
+  voucherButtonText: { color: COLORS.white, fontWeight: "700" },
+  voucherMessage: { color: "#047857", fontSize: 12, marginTop: 10 },
+  voucherError: { color: COLORS.error },
+  voucherTotals: {
+    display: "flex",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 8,
+    marginTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 12,
+  },
+  voucherTotalLabel: { width: "60%", color: COLORS.textMain, fontSize: 12 },
+  voucherTotalValue: { width: "40%", color: COLORS.textMain, fontSize: 12, textAlign: "right" },
+  voucherFinalLabel: { width: "60%", color: COLORS.textMain, fontSize: 13, fontWeight: "800" },
+  voucherFinalValue: { width: "40%", color: COLORS.textMain, fontSize: 13, fontWeight: "800", textAlign: "right" },
 });

@@ -125,6 +125,28 @@ function resolveEventImage(ev: any) {
   );
 }
 
+// ★ Sort: upcoming dulu (terdekat), selesai di belakang (terbaru)
+function sortEvents(list: any[]) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const time = (e: any) => {
+    const v = new Date(e.event_date).getTime();
+    return Number.isNaN(v) ? null : v;
+  };
+  const upcoming: any[] = [];
+  const past: any[] = [];
+  const unknown: any[] = [];
+  list.forEach((e) => {
+    const v = time(e);
+    if (v === null) unknown.push(e);
+    else if (v >= today.getTime()) upcoming.push(e);
+    else past.push(e);
+  });
+  upcoming.sort((a, b) => (time(a) as number) - (time(b) as number));
+  past.sort((a, b) => (time(b) as number) - (time(a) as number));
+  return [...upcoming, ...unknown, ...past];
+}
+
 export default function HomeScreen() {
   const router = useRouter();
   const [categories, setCategories] = useState<any[]>([]);
@@ -192,8 +214,10 @@ export default function HomeScreen() {
 
   const publishedEvents = useMemo(
     () =>
-      events.filter(
-        (e) => !e.publish_status || e.publish_status === "published"
+      sortEvents(
+        events.filter(
+          (e) => !e.publish_status || e.publish_status === "published"
+        )
       ),
     [events]
   );
@@ -209,10 +233,11 @@ export default function HomeScreen() {
     [keyword, publishedEvents]
   );
 
+  // Featured = event upcoming terdekat, fallback ke event pertama
   const featured = useMemo(() => {
     if (isSearching || publishedEvents.length === 0) return null;
-    const first = publishedEvents[0];
-    return isPastEvent(first) ? null : first;
+    const upcoming = publishedEvents.find((ev) => !isPastEvent(ev));
+    return upcoming || publishedEvents[0];
   }, [publishedEvents, isSearching]);
 
   const gridEvents = useMemo(() => {
@@ -326,13 +351,11 @@ export default function HomeScreen() {
           </View>
 
           {/* Featured Event */}
-          {!isLoading && featured && (
+          {!isSearching && featured && (
             <AnimatedPressable
               style={styles.featuredWrap}
               scaleTo={0.98}
-              onPress={() =>
-                router.push(`/events/${featured.id}` as Href)
-              }
+              onPress={() => router.push(`/events/${featured.id}` as Href)}
             >
               <View style={styles.featuredImageWrap}>
                 <Image
@@ -433,9 +456,7 @@ export default function HomeScreen() {
               {isSearching ? `Hasil "${searchQuery.trim()}"` : "Jelajahi Event"}
             </Text>
             {!isSearching && (
-              <TouchableOpacity
-                onPress={() => router.push("/events" as Href)}
-              >
+              <TouchableOpacity onPress={() => router.push("/events" as Href)}>
                 <Text style={styles.seeAll}>Lihat semua</Text>
               </TouchableOpacity>
             )}
@@ -464,9 +485,7 @@ export default function HomeScreen() {
                     key={event.id}
                     style={styles.eventCard}
                     scaleTo={0.97}
-                    onPress={() =>
-                      router.push(`/events/${event.id}` as Href)
-                    }
+                    onPress={() => router.push(`/events/${event.id}` as Href)}
                   >
                     <View style={styles.eventImage}>
                       <Image

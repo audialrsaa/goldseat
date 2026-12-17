@@ -11,7 +11,7 @@ import {
   Platform,
   TextInput,
 } from "react-native";
-import { useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,6 +31,7 @@ export default function CheckoutScreen() {
   const { id } = useLocalSearchParams<{ id?: string | string[] }>();
   const orderId = Number(Array.isArray(id) ? id[0] : id);
   const router = useRouter();
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
 
   const [summary, setSummary] = useState<OrderSummary | null>(null);
@@ -42,6 +43,14 @@ export default function CheckoutScreen() {
   } | null>(null);
   const [voucherLoading, setVoucherLoading] = useState(false);
   const expiredHandled = useRef(false);
+  const handleBack = () => {
+    if (navigation.canGoBack()) router.back();
+    else if (summary?.event?.id) {
+      router.replace(`/events/${summary.event.id}/booking` as Href);
+    } else {
+      router.replace("/orders" as Href);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -152,7 +161,7 @@ export default function CheckoutScreen() {
     return (
       <View style={[styles.screen, styles.center]}>
         <Text style={styles.errorText}>{error}</Text>
-        <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 16 }}>
+        <TouchableOpacity onPress={handleBack} style={{ marginTop: 16 }}>
           <Text style={styles.linkText}>Kembali</Text>
         </TouchableOpacity>
       </View>
@@ -173,7 +182,7 @@ export default function CheckoutScreen() {
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: Platform.OS === "ios" ? 54 : 42 }]}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.iconBtn} onPress={handleBack}>
           <Ionicons name="chevron-back" size={20} color={COLORS.textMain} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Checkout</Text>
@@ -226,7 +235,7 @@ export default function CheckoutScreen() {
             ))}
 
             <View style={styles.priceRow}>
-              <Text style={styles.priceLabel}>Subtotal</Text>
+              <Text style={styles.priceLabel}>Subtotal Tiket</Text>
               <Text style={styles.priceVal}>{formatRupiah(order.subtotal)}</Text>
             </View>
 
@@ -251,13 +260,13 @@ export default function CheckoutScreen() {
             <View style={styles.divider} />
 
             <View style={styles.priceRow}>
-              <Text style={styles.totalLabel}>Total</Text>
+              <Text style={styles.totalLabel}>Total Pembayaran</Text>
               <Text style={styles.totalVal}>{formatRupiah(order.total)}</Text>
             </View>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Kode Voucher</Text>
+            <Text style={styles.cardTitle}>Punya Kode Voucher?</Text>
             {(order.vouchers ?? []).map((voucher) => (
               <View key={voucher.voucher_code} style={styles.appliedVoucher}>
                 <View style={styles.appliedVoucherText}>
@@ -272,7 +281,7 @@ export default function CheckoutScreen() {
                   {voucherLoading ? (
                     <ActivityIndicator size="small" color={COLORS.primaryDark} />
                   ) : (
-                    <Text style={styles.removeVoucherText}>Hapus</Text>
+                    <Text style={styles.removeVoucherText}>Hapus Voucher</Text>
                   )}
                 </TouchableOpacity>
               </View>
@@ -291,7 +300,7 @@ export default function CheckoutScreen() {
                 value={voucherInput}
                 onChangeText={setVoucherInput}
                 placeholder="Masukkan kode voucher"
-                placeholderTextColor={COLORS.textLight}
+                placeholderTextColor="#111111"
                 autoCapitalize="none"
                 autoCorrect={false}
                 editable={!voucherLoading}
@@ -342,7 +351,6 @@ export default function CheckoutScreen() {
             style={styles.payGradient}
           >
             <Text style={styles.payBtnText}>Bayar Sekarang</Text>
-            <Ionicons name="lock-closed" size={16} color={COLORS.white} />
           </LinearGradient>
         </TouchableOpacity>
       </View>
@@ -384,7 +392,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   timerBadgeWarning: { backgroundColor: COLORS.warningBg },
-  timerText: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
+  timerText: { fontSize: 12, fontWeight: "600", color: "#111111" },
   timerHighlight: { fontWeight: "800", color: COLORS.primaryDark },
   card: {
     backgroundColor: COLORS.cardBg,
@@ -398,10 +406,10 @@ const styles = StyleSheet.create({
   poster: { width: "100%", height: 140, borderRadius: 14 },
   eventTitle: { fontSize: 15, fontWeight: "800", color: COLORS.textMain },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  metaText: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
+  metaText: { fontSize: 12, fontWeight: "600", color: "#111111" },
   cardTitle: { fontSize: 14, fontWeight: "800", color: COLORS.textMain },
   priceRow: { flexDirection: "row", justifyContent: "space-between" },
-  priceLabel: { fontSize: 12, fontWeight: "600", color: COLORS.textMuted },
+  priceLabel: { fontSize: 12, fontWeight: "600", color: "#111111" },
   priceVal: { fontSize: 12, fontWeight: "700", color: COLORS.textMain },
   voucherInputRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   voucherInput: {
@@ -434,7 +442,7 @@ const styles = StyleSheet.create({
   },
   appliedVoucherText: { flexDirection: "row", alignItems: "center", gap: 8 },
   appliedVoucherCode: { color: COLORS.textMain, fontSize: 13, fontWeight: "800" },
-  removeVoucherBtn: { minWidth: 58, alignItems: "center", paddingVertical: 8 },
+  removeVoucherBtn: { minWidth: 94, alignItems: "center", paddingVertical: 8 },
   removeVoucherText: { color: COLORS.primaryDark, fontSize: 12, fontWeight: "800" },
   voucherMessage: { color: COLORS.primaryDark, fontSize: 12, fontWeight: "600" },
   voucherError: { color: COLORS.error },
@@ -444,7 +452,7 @@ const styles = StyleSheet.create({
   orderNumber: {
     textAlign: "center",
     fontSize: 11,
-    color: COLORS.textLight,
+    color: "#111111",
     marginTop: 4,
   },
   errorText: { color: COLORS.textMain, fontSize: 14 },

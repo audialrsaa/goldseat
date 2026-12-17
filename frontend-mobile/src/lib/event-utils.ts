@@ -88,7 +88,7 @@ export function getArtistName(ev: any): string {
   return (typeof a === "string" ? a : a?.name) || "";
 }
 
-export function sortEvents(list: any[]) {
+function sortEvents(list: any[]) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const time = (e: any) => {

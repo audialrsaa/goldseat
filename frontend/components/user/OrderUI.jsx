@@ -17,10 +17,10 @@ export function Card({ children, className = "" }) {
   );
 }
 
-export function Row({ label, value, strong = false }) {
+export function Row({ label, value, strong = false, labelClassName = "" }) {
   return (
     <div className="flex items-center justify-between py-1.5 text-sm">
-      <span className={strong ? "font-semibold text-[#1F1A1C]" : "text-[#8C8388]"}>
+      <span className={strong ? "font-semibold text-[#1F1A1C]" : labelClassName || "text-[#8C8388]"}>
         {label}
       </span>
       <span className={strong ? "font-bold text-[#1F1A1C]" : "text-[#1F1A1C]"}>

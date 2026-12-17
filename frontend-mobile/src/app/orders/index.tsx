@@ -9,7 +9,7 @@ import {
   ActivityIndicator,
   RefreshControl,
 } from "react-native";
-import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { useFocusEffect, useNavigation, useRouter, type Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
 import { API_BASE, getToken } from "../../lib/api";
@@ -61,12 +61,13 @@ const COLORS = {
   bg: "#F8F9FA",
   cardBg: "#FFFFFF",
   textMain: "#1F1A1C",
-  textMuted: "#8C8388",
+  textMuted: "#111111",
   border: "#EFEAEB",
 };
 
 export default function UserOrdersScreen() {
   const router = useRouter();
+  const navigation = useNavigation();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -106,6 +107,10 @@ export default function UserOrdersScreen() {
     setRefreshing(true);
     loadOrders();
   };
+  const handleBack = () => {
+    if (navigation.canGoBack()) router.back();
+    else router.replace("/(tabs)" as Href);
+  };
 
   return (
     <View style={styles.screen}>
@@ -121,6 +126,14 @@ export default function UserOrdersScreen() {
         }
       >
         <View style={styles.header}>
+          <TouchableOpacity
+            onPress={handleBack}
+            accessibilityRole="button"
+            accessibilityLabel="Kembali"
+            style={styles.backBtn}
+          >
+            <Ionicons name="arrow-back" size={18} color={COLORS.textMain} />
+          </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>Riwayat Pesanan</Text>
             <Text style={styles.subtitle}>
@@ -151,7 +164,7 @@ export default function UserOrdersScreen() {
         {loading ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator size="large" color={COLORS.primary} />
-            <Text style={{ marginTop: 10, color: COLORS.textMuted }}>
+            <Text style={{ marginTop: 10, color: COLORS.textMain }}>
               Memuat pesanan...
             </Text>
           </View>
@@ -180,11 +193,9 @@ export default function UserOrdersScreen() {
               <TouchableOpacity
                 key={order.id}
                 activeOpacity={0.85}
-                onPress={() => {
-                  if (order.status === "pending") {
-                    router.push(`/payment/${order.id}` as Href);
-                  }
-                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Detail pesanan ${order.order_number}`}
+                onPress={() => router.push(`/orders/${order.id}` as Href)}
                 style={styles.orderCard}
               >
                 <View style={styles.orderLeft}>
@@ -241,7 +252,18 @@ const styles = StyleSheet.create({
 
   header: { flexDirection: "row", alignItems: "center", marginBottom: 16 },
   title: { fontSize: 20, fontWeight: "800", color: COLORS.textMain },
-  subtitle: { fontSize: 12, color: COLORS.textMuted, marginTop: 2 },
+  subtitle: { fontSize: 12, color: COLORS.textMain, marginTop: 2 },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.cardBg,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
+  },
   refreshBtn: {
     width: 40,
     height: 40,
@@ -289,7 +311,7 @@ const styles = StyleSheet.create({
   emptyTitle: { fontSize: 14, fontWeight: "700", color: COLORS.textMain },
   emptyDesc: {
     fontSize: 12,
-    color: COLORS.textMuted,
+    color: COLORS.textMain,
     marginTop: 4,
     textAlign: "center",
   },
@@ -328,13 +350,13 @@ const styles = StyleSheet.create({
   orderNumber: { fontSize: 12, fontWeight: "700", color: COLORS.textMain },
   statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
   statusText: { fontSize: 10, fontWeight: "700" },
-  orderSub: { fontSize: 11, color: COLORS.textMuted, marginBottom: 8 },
+  orderSub: { fontSize: 11, color: COLORS.textMain, marginBottom: 8 },
   orderTotalRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  orderTotalLabel: { fontSize: 11, color: COLORS.textMuted },
+  orderTotalLabel: { fontSize: 11, color: COLORS.textMain },
   orderTotalValue: { fontSize: 14, fontWeight: "800", color: COLORS.textMain },
   lateBox: {
     marginTop: 8,

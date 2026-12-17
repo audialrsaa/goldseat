@@ -26,6 +26,10 @@ import {
   isPastEvent,
   resolveEventImage,
 } from "../../../../lib/event-utils";
+import {
+  fetchCategoriesByEvent,
+  isTicketPurchasable,
+} from "../../../../lib/ticketCategoryService";
 import { EventCover } from "../../../../components/user/EventCard";
 
 function formatLongDate(dateStr) {
@@ -73,7 +77,7 @@ function InfoRow({ icon: Icon, label, value }) {
         <Icon size={17} />
       </span>
       <div className="min-w-0">
-        <p className="text-[11px] font-medium uppercase tracking-wide text-[#8C8388]">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-[#111111]">
           {label}
         </p>
         <p className="text-sm font-semibold text-[#1F1A1C]">{value}</p>
@@ -91,7 +95,7 @@ function ContentCard({ icon: Icon, title, children }) {
         </span>
         <h3 className="text-base font-bold text-[#1F1A1C]">{title}</h3>
       </div>
-      <div className="whitespace-pre-line text-sm leading-relaxed text-[#6B6468]">
+      <div className="whitespace-pre-line text-sm leading-relaxed text-[#111111]">
         {children}
       </div>
     </section>
@@ -100,12 +104,71 @@ function ContentCard({ icon: Icon, title, children }) {
 
 function EventDetail({ event }) {
   const past = isPastEvent(event);
-  const price = formatPrice(event.price);
+  const [categories, setCategories] = useState([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [ticketLoading, setTicketLoading] = useState(true);
+  const [ticketError, setTicketError] = useState("");
+  const [ticketReloadKey, setTicketReloadKey] = useState(0);
   const artistName = getArtistName(event);
   const venueName = getVenueName(event);
   const time = event.start_time
     ? formatEventTime(event)
     : "Waktu segera diumumkan";
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadCategories() {
+      setTicketLoading(true);
+      setTicketError("");
+      setCategories([]);
+      setSelectedId("");
+
+      try {
+        const result = await fetchCategoriesByEvent(event.id);
+        if (!active) return;
+
+        setCategories(result);
+        const availableCategories = result.filter(isTicketPurchasable);
+        if (availableCategories.length === 1) {
+          setSelectedId(String(availableCategories[0].id));
+        }
+      } catch (err) {
+        if (active) {
+          setTicketError(err?.message || "Gagal memuat pilihan tiket.");
+        }
+      } finally {
+        if (active) setTicketLoading(false);
+      }
+    }
+
+    loadCategories();
+    return () => {
+      active = false;
+    };
+  }, [event.id, ticketReloadKey]);
+
+  const selected = categories.find(
+    (category) => String(category.id) === selectedId,
+  );
+  const selectedAvailable = selected && isTicketPurchasable(selected);
+  const activeCategories = categories.filter((category) => category.active);
+  const availableCategories = categories.filter(isTicketPurchasable);
+  const availablePrices = availableCategories
+    .map((category) => Number(category.price))
+    .filter(Number.isFinite);
+  const selectedPrice = selectedAvailable
+    ? formatPrice(selected.price)
+    : null;
+  const singleCategory =
+    availableCategories.length === 1 ? availableCategories[0] : null;
+  const price = selectedPrice || (
+    availablePrices.length === 1
+      ? formatPrice(availablePrices[0])
+      : availablePrices.length > 1
+        ? `${formatPrice(Math.min(...availablePrices))} – ${formatPrice(Math.max(...availablePrices))}`
+        : null
+  );
 
   return (
     <>
@@ -150,14 +213,86 @@ function EventDetail({ event }) {
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         <aside className="order-first lg:order-last lg:col-span-1">
           <div className="rounded-2xl border border-[#EFEAEB] bg-white p-5 lg:sticky lg:top-24">
-            <p className="text-xs text-[#8C8388]">
-              {price ? "Harga mulai" : "Harga"}
+            <p className="text-xs text-[#111111]">
+              {selectedAvailable ? "Harga tiket" : "Harga mulai"}
             </p>
-            <p className="mt-0.5 text-2xl font-bold text-[#C2607A]">
-              {price || "Segera diumumkan"}
+            <p className="mt-0.5 min-h-8 text-2xl font-bold text-[#C2607A]">
+              {ticketLoading
+                ? "Memuat harga..."
+                : ticketError
+                  ? "Gagal memuat harga"
+                  : price ||
+                    (activeCategories.length === 0
+                      ? "Segera diumumkan"
+                      : "Tiket belum tersedia")}
             </p>
 
-            <div className="my-5 space-y-4 border-t border-[#EFEAEB] pt-5">
+            {!ticketLoading && !ticketError && categories.length > 1 && (
+              <label className="mt-4 block">
+                <span className="mb-1.5 block text-xs font-medium text-[#111111]">
+                  Pilih Tiket
+                </span>
+                <select
+                  value={selectedId}
+                  onChange={(e) => setSelectedId(e.target.value)}
+                  className="w-full rounded-xl border border-[#EFEAEB] bg-white px-3 py-2.5 text-sm text-[#1F1A1C] outline-none focus:border-[#C2607A]"
+                >
+                  <option value="">Pilih Tiket</option>
+                  {categories.map((category) => (
+                    <option
+                      key={category.id}
+                      value={String(category.id)}
+                      disabled={!isTicketPurchasable(category)}
+                    >
+                      {category.name}
+                      {!isTicketPurchasable(category) ? " — Tidak tersedia" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {!ticketLoading && !ticketError && singleCategory && (
+              <p className="mt-2 text-sm font-medium text-[#1F1A1C]">
+                {singleCategory.name}
+                {!isTicketPurchasable(singleCategory) && (
+                  <span className="ml-1 text-xs font-normal text-[#8C8388]">
+                    (Tidak tersedia)
+                  </span>
+                )}
+              </p>
+            )}
+
+            {!ticketLoading && !ticketError && activeCategories.length === 0 && (
+              <p className="mt-2 text-xs text-[#111111]">
+                Kategori tiket aktif belum tersedia untuk event ini.
+              </p>
+            )}
+            {!ticketLoading &&
+              !ticketError &&
+              activeCategories.length > 0 &&
+              availableCategories.length === 0 && (
+                <p className="mt-2 text-xs text-[#111111]">
+                  Tiket belum dapat dibeli saat ini.
+                </p>
+              )}
+
+            {ticketError && (
+              <div className="mt-2">
+                <p role="alert" className="text-xs text-rose-600">
+                  {ticketError}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setTicketReloadKey((key) => key + 1)}
+                  className="mt-1 text-xs font-semibold text-[#C2607A] hover:underline"
+                >
+                  Coba muat ulang tiket
+                </button>
+              </div>
+            )}
+
+            <div className="mb-5 space-y-4 border-t border-[#EFEAEB] pt-5">
               <InfoRow
                 icon={CalendarDays}
                 label="Tanggal"
@@ -171,14 +306,29 @@ function EventDetail({ event }) {
               <div className="flex items-center justify-center rounded-xl bg-[#F3F4F6] px-4 py-3 text-sm font-semibold text-[#8C8388]">
                 Event telah selesai
               </div>
-            ) : (
+            ) : selectedAvailable ? (
               <Link
-                href={`/user/events/${event.id}/booking`}
+                href={`/user/events/${event.id}/booking?ticketCategoryId=${encodeURIComponent(selected.id)}`}
                 className="flex items-center justify-center gap-2 rounded-xl bg-[#C2607A] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#A94F68]"
               >
                 <Ticket size={17} />
                 Beli Tiket
               </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#C2607A] px-4 py-3 text-sm font-semibold text-white opacity-50"
+              >
+                <Ticket size={17} />
+                {ticketLoading
+                  ? "Memuat Tiket..."
+                  : ticketError
+                    ? "Tiket Tidak Tersedia"
+                    : categories.length
+                      ? "Pilih Tiket"
+                      : "Tiket Tidak Tersedia"}
+              </button>
             )}
           </div>
         </aside>
@@ -245,7 +395,7 @@ export default function UserEventDetailPage() {
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 md:px-8">
       <Link
         href="/user/events"
-        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-[#8C8388] transition hover:text-[#C2607A]"
+        className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-[#111111] transition hover:text-[#C2607A]"
       >
         <ArrowLeft size={16} />
         Semua event
